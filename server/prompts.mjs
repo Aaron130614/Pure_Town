@@ -291,3 +291,20 @@ export function assistantMessages(text,context,history=[]){
   messages.push({role:'user',content:`用户说：「${text}」${ctx}\n请结合上面的对话历史判断，并只输出 JSON。`});
   return messages;
 }
+
+// 性格精简：性格会随对话慢慢变长，定期压缩成一段稳定的描述，避免无限堆叠。
+export function personalityCompactMessages(resident){
+  const system=[
+    `你是「纯纯镇」的居民${resident.name}。你的性格描述会随生活慢慢变长，现在请你把它整理成一段简洁、稳定、仍然像你本人的性格。`,
+    '要求：保留最核心、最稳定的特质；只保留最近真正持续下来的变化；去掉重复、互相矛盾、随口一说的部分；不要编造全新的人格；不超过 90 字；用中文短句，可用分号分隔。',
+    '只输出 JSON：{"personality":"整理后的性格"}'
+  ].join('\n');
+  const changes=(resident.selfChanges||[]).slice(-8).map(c=>`- ${c.kind==='personality'?`性格：${c.to}`:c.kind==='goal'?`目标：${c.to}`:`说话方式：${c.to}`}`).join('\n');
+  const user=[
+    `当前性格：${String(resident.personality||'').slice(-240)}`,
+    changes?`\n【最近的自我变化】\n${changes}`:'',
+    resident.growth?.length?`\n【最近的成长】\n${resident.growth.slice(-4).join('；')}`:'',
+    '\n请整理后只输出 JSON。'
+  ].filter(Boolean).join('\n');
+  return [{role:'system',content:system},{role:'user',content:user}];
+}

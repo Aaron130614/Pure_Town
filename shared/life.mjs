@@ -81,3 +81,28 @@ export function addInterestUnique(list,word){
   if(arr.length>8)arr.splice(0,arr.length-8);
   return {list:arr,added:true};
 }
+
+// 性格精简（无模型时的确定性兜底）：按分号/句号拆段、去掉重复或互相包含的段，
+// 保留最开始的核心特质 + 最近的几段变化，总长不超过 max。
+export function compactPersonalityText(text,max=110){
+  const value=String(text??'').replace(/\s+/g,' ').trim();
+  if(!value)return '';
+  const parts=value.split(/[；;。\n]+/).map(s=>s.trim()).filter(Boolean);
+  const out=[];
+  for(const p of parts){
+    if(out.some(x=>x===p||x.includes(p)||p.includes(x)))continue;
+    out.push(p);
+  }
+  const join=list=>list.join('；');
+  if(join(out).length<=max)return join(out);
+  const first=out[0];
+  const tail=[];
+  for(let i=out.length-1;i>=1;i--){
+    const candidate=[first,...tail,out[i]];
+    if(join(candidate).length>max)break;
+    tail.unshift(out[i]);
+  }
+  let result=join([first,...tail]);
+  if(result.length>max)result=result.slice(0,max-1)+'…';
+  return result;
+}

@@ -1,9 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,routePointsIn,plotById} from '../shared/layout.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
-import {routineFor,nextChildName,addInterestUnique} from '../shared/life.mjs';
+import {routineFor,nextChildName,addInterestUnique,compactPersonalityText} from '../shared/life.mjs';
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
-import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
+import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
 import {CURRENCY,hourlyWage,mealCost} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
@@ -471,6 +471,7 @@ export class Engine{
     this.#dailyEconomy();
     this.#schedule();
     this.#maybeReflect();
+    this.#maybeCompactPersonality();
     this.#touch();
   }
   #updateNeeds(minutes){
@@ -997,6 +998,7 @@ export class Engine{
     // A conversation can genuinely reshape someone's goal, personality or way of
     // speaking. Keep it rare and incremental: one self-revision per 6 sim hours,
     // and never wipe out the old personality — append the new insight instead.
+    // Personality is periodically compacted afterwards so it does not stack forever.
     const goalUpdate=cleanText(out.goalUpdate,90);
     const personalityUpdate=cleanText(out.personalityUpdate,90);
     const speakingUpdate=cleanText(out.speakingUpdate,60);
@@ -1006,7 +1008,7 @@ export class Engine{
         changes.push({kind:'goal',from:res.goal||'',to:goalUpdate});
         res.goal=goalUpdate;
       }
-      if(personalityUpdate){
+      if(personalityUpdate&&!String(res.personality||'').includes(personalityUpdate)){
         const next=cleanText(`${res.personality||''}；${personalityUpdate}`,240);
         if(next!==res.personality){changes.push({kind:'personality',from:res.personality||'',to:next});res.personality=next}
       }
@@ -1285,6 +1287,56 @@ export class Engine{
         this.world.lastError={...this.lastError};
       }
     }finally{
+      this.busy.delete(res.id);
+      this.#touch();
+    }
+  }
+  // 性格精简：性格会随对话不断追加，过一段时间/过长时压缩成一段稳定描述。
+  #personalityDue(res){
+    const len=String(res.personality||'').length;
+    if(len<40)return false;
+    const last=Number(res.lastPersonalityCompactAt)||0;
+    const since=this.world.clock-last;
+    if(len>=120)return since>=360; // 太长了：至少间隔 6 个模拟小时
+    return this.world.clock%1440>=22*60&&since>=3*1440; // 正常长度：每 3 天晚上整理一次
+  }
+  #maybeCompactPersonality(){
+    for(const res of [...this.world.residents]){
+      if(res.isChild)continue;
+      if(this.busy.has(res.id)||res.chatId||res.moving||res.status==='thinking'||res.status==='chatting'||res.status==='moving')continue;
+      if(res.activity==='sleep')continue;
+      if(!this.#personalityDue(res))continue;
+      this.#compactPersonality(res);
+    }
+  }
+  async #compactPersonality(res){
+    if(this.busy.has(res.id)||!this.#alive(res))return;
+    const old=String(res.personality||'');
+    if(!old)return;
+    this.busy.add(res.id);
+    let next='';
+    try{
+      const api=this.#apiForResident(res);
+      if(api){
+        const data=await this.limiter.run(()=>this.chat(api,{
+          system:'',user:'',messages:personalityCompactMessages(res),temperature:0.35,maxTokens:180
+        }));
+        next=cleanText(data?.personality,120);
+      }
+      if(!next||next.length<12)next=compactPersonalityText(old,120);
+    }catch(error){
+      next=compactPersonalityText(old,120);
+    }finally{
+      if(this.#alive(res)){
+        res.lastPersonalityCompactAt=this.world.clock;
+        if(next&&next!==old){
+          res.personality=next;
+          res.selfChanges??=[];
+          res.selfChanges.push({clock:this.world.clock,by:'自我整理',kind:'personality',from:old,to:next});
+          if(res.selfChanges.length>20)res.selfChanges.splice(0,res.selfChanges.length-20);
+          this.#recordEvent('self',`${res.name} 把最近的变化整理成了更稳定的性格。`,{actorIds:[res.id]});
+        }
+      }
       this.busy.delete(res.id);
       this.#touch();
     }
