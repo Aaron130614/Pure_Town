@@ -21,7 +21,7 @@ test('OpenAI 兼容与 Ollama 原生客户端：地址、JSON、连接测试和�
   assert.equal(native.ok,true);
   const decision=await chatJson(api,{
     system:'你是「纯纯镇」的居民阿澈。',
-    user:'- 小满（室友，好感 4，信任 14）：在街角咖啡'
+    user:'- 小满（室友，好感 4，信任 14）：在街角创业'
   });
   assert.equal(decision.place,'cafe');
   assert.equal(decision.talkTo,'小满');

@@ -276,7 +276,7 @@ test('一次真正被触动的对话，可以自然改变镇民的目标、性�
     }
     if(system.includes('面对面说话')||system.includes('日记'))return fakeChat(api,{messages});
     const name=(system.match(/居民(.+?)。/)||[])[1]||'';
-    if(name==='阿澈')return {thought:'想去找小满说说最近的心事。',place:'cafe',activity:'social',action:'去街角咖啡找小满说话',duration:60,mood:'期待',talkTo:'小满',lifeEvent:null,build:null};
+    if(name==='阿澈')return {thought:'想去找小满说说最近的心事。',place:'cafe',activity:'social',action:'去街角创业找小满说话',duration:60,mood:'期待',talkTo:'小满',lifeEvent:null,build:null};
     return {thought:'今天就在咖啡馆坐一会儿。',place:'cafe',activity:'relax',duration:60,mood:'平静',talkTo:null,lifeEvent:null,build:null};
   };
   const {app,session,start,pause}=await setup(t,chat);

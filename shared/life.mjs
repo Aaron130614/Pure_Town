@@ -2,10 +2,10 @@
 
 export function workplaceFor(identity=''){
   const s=String(identity||'');
-  if(/咖啡/.test(s))return {place:'cafe',label:'街角咖啡'};
-  if(/书店|图书/.test(s))return {place:'bookstore',label:'纸页书店'};
-  if(/健身|教练|运动/.test(s))return {place:'gym',label:'铁树健身房'};
-  if(/便利|店员|收银/.test(s))return {place:'store',label:'叮当便利店'};
+  if(/咖啡/.test(s))return {place:'cafe',label:'街角创业'};
+  if(/书店|图书/.test(s))return {place:'bookstore',label:'纸页创业'};
+  if(/健身|教练|运动/.test(s))return {place:'gym',label:'铁树创业'};
+  if(/便利|店员|收银/.test(s))return {place:'store',label:'叮当创业'};
   if(/医生|护士|诊所/.test(s))return {place:'clinic',label:'青禾诊所'};
   if(/老师|教师|校长/.test(s))return {place:'school',label:'纯纯学堂'};
   if(/公职|镇公所|公务员/.test(s))return {place:'townhall',label:'镇公所'};
@@ -13,7 +13,7 @@ export function workplaceFor(identity=''){
   if(/广场|志愿|义工|活动/.test(s))return {place:'plaza',label:'喷泉广场'};
   if(/码头|船|钓鱼/.test(s))return {place:'dock',label:'星光码头'};
   if(/画|插画|设计|摄影/.test(s))return {place:'home',label:'纯纯公寓的工作角'};
-  if(/撰稿|写作|编剧|记者/.test(s))return {place:'cafe',label:'街角咖啡的靠窗座位'};
+  if(/撰稿|写作|编剧|记者/.test(s))return {place:'cafe',label:'街角创业的靠窗座位'};
   return {place:'home',label:'家里'};
 }
 

@@ -9,7 +9,7 @@ import {uiIconSvg,uiIconName,hydrateUiIcons} from '/ui-icons.js';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const pad=n=>String(n).padStart(2,'0');
-const ACT_LABEL={sleep:'睡觉',eat:'吃东西',social:'聊天',read:'阅读',exercise:'运动',relax:'放松',work:'忙自己的事',cook:'做饭',shop:'逛便利店',wander:'闲逛',create:'创作',music:'玩音乐',shower:'洗漱',romance:'恋爱',family:'家庭',build:'建设'};
+const ACT_LABEL={sleep:'睡觉',eat:'吃东西',social:'聊天',read:'阅读',exercise:'运动',relax:'放松',work:'忙自己的事',cook:'做饭',shop:'逛创业空间',wander:'闲逛',create:'创作',music:'玩音乐',shower:'洗漱',romance:'恋爱',family:'家庭',build:'建设'};
 let state=null,stateAt=0,publicInfo=null,serverDown=false;
 let authMode='login',activeTab='feed',selectedId='',locationFilter='',residentSearch='';
 let economySig='';

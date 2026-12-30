@@ -1,6 +1,6 @@
 // 纯纯镇地图坐标、地点与步行路线。服务端和地图绘制脚本共用。
 // 2400×1600（3:2）：由 1800×1200 整体等比放大 4/3，相对位置保持不变；仅把挤得最近的
-// 街角咖啡向下挪了 40px（在 ±40px 的局部摊开范围内），让公寓/咖啡馆的站位不再重叠。
+// 街角创业向下挪了 40px（在 ±40px 的局部摊开范围内），让公寓/街角创业的站位不再重叠。
 export const MAP={width:2400,height:1600,tile:16};
 
 export const LOCATIONS=[
@@ -29,9 +29,9 @@ export const PLOTS=[
   {id:'plot-nw',name:'北坡空地',short:'北坡',x:144,y:340,hub:'home',desc:'公寓北侧的一块向阳坡地，适合盖一间安静的小屋。'},
   {id:'plot-n',name:'北侧空地',short:'北侧',x:1520,y:224,hub:'rightTop',desc:'主街北面、能看到整条街的高地。'},
   {id:'plot-ne',name:'东北空地',short:'东北',x:2180,y:164,hub:'gym',desc:'健身房东边的大片草地，采光很好。'},
-  {id:'plot-e',name:'东侧空地',short:'东侧',x:2250,y:620,hub:'store',desc:'便利店东侧的临街空地，来往的人很多。'},
-  {id:'plot-w',name:'西侧空地',short:'西侧',x:144,y:1040,hub:'leftBottom',desc:'咖啡馆和河畔公园之间的空地，很安静。'},
-  {id:'plot-w2',name:'西北空地',short:'西北',x:136,y:720,hub:'cafe',desc:'公寓与咖啡馆之间的小空地。'},
+  {id:'plot-e',name:'东侧空地',short:'东侧',x:2250,y:620,hub:'store',desc:'叮当创业东侧的临街空地，来往的人很多。'},
+  {id:'plot-w',name:'西侧空地',short:'西侧',x:144,y:1040,hub:'leftBottom',desc:'街角创业和河畔公园之间的空地，很安静。'},
+  {id:'plot-w2',name:'西北空地',short:'西北',x:136,y:720,hub:'cafe',desc:'公寓与街角创业之间的小空地。'},
   {id:'plot-sw',name:'南岸空地',short:'南岸',x:860,y:1300,hub:'leftBottom',desc:'公园东边、河岸旁的一块平地。'},
   {id:'plot-se',name:'东南空地',short:'东南',x:2170,y:1280,hub:'dock',desc:'码头东侧的临河空地，傍晚风景很好。'}
 ];
@@ -65,8 +65,8 @@ export const BUILDING_TYPES=[
   {id:'school',name:'学校',short:'学堂',desc:'孩子们读书、镇民们办讲座的地方。'},
   {id:'townhall',name:'镇公所',short:'镇公所',desc:'镇民议事、办活动和处理公共事务的地方。'},
   {id:'library',name:'图书馆',short:'图书馆',desc:'收藏旧书、报纸和镇民手稿的公共图书馆。'},
-  {id:'cafe',name:'咖啡馆',short:'咖啡',desc:'可以喝咖啡、吃甜点、和朋友坐一下午。'},
-  {id:'store',name:'商店',short:'商店',desc:'卖日用品、零食和手作的小店。'},
+  {id:'cafe',name:'创业空间',short:'创业',desc:'带有路演厅、开放工位、会议室和项目实验室的创业空间。'},
+  {id:'store',name:'创客空间',short:'创客',desc:'带有展示厅、直播间、仓储间和会议室的创客空间。'},
   {id:'workshop',name:'工坊',short:'工坊',desc:'修理东西、做木工和手工的工作室。'},
   {id:'studio',name:'工作室',short:'工作室',desc:'画画、写作、录音或做设计的创作空间。'},
   {id:'garden',name:'花园',short:'花园',desc:'种花、种菜、晒太阳的社区花园。'}
