@@ -265,20 +265,29 @@ export function characterDraftMessages(idea,existingNames=[]){
   return [{role:'system',content:system},{role:'user',content:user}];
 }
 
-// 自然语言助手：把用户一句话拆成「意图 + 参数 + 一句人话回复」。
-export function assistantMessages(text,context){
+// 自然语言助手：结合上下文把用户一句话变成动作 + 一句人话回复。
+export function assistantMessages(text,context,history=[]){
   const caps=[
     'create_resident（想创建居民，params:{idea}：把用户对这位居民的所有描述原样整理进去）',
     'chat（想和某位居民说话，params:{resident}：居民名字）',
-    'help（不属于上面任何一种，或信息不足，需要追问）'
+    'help（闲聊、说明、能力范围之外，或信息不足，需要追问）'
   ].join('；');
   const system=[
-    '你是「纯纯镇」的 AI 助手。用户会用一句大白话说他想做什么，你把它归类成一个动作。',
+    '你是「纯纯镇」的 AI 助手，用大白话帮用户办事。先理解用户真正想做什么，再结合对话历史决定下一步。',
     `你能做的动作：${caps}。`,
-    '只输出一个 JSON 对象，不要 Markdown、不要解释：{"action":"动作名","params":{...},"reply":"一句不超过30字的中文人话，告诉用户你接下来会做什么，或追问缺失的信息"}',
-    '如果用户的话含糊、信息不足，action 用 help，reply 里友好地追问。'
+    '对话历史很重要：如果用户在上文基础上补充，按补充后的完整意思判断；不要忽略上一轮说过的话。',
+    '这个公开精简版没有管理员后台、邀请码、社会实验/传话实验、公告和岗位调整等功能。如果用户想用这些，不要编造或假装能做，action 用 help，reply 直接说明公开版没有这些功能，并给出这里能做的事（创建居民、和居民聊天）。',
+    '如果用户是在抱怨、提问或闲聊，先接住用户的话，用一句人话复述你的理解，再说明下一步或追问一个具体问题；不要动不动就说“信息不足”。',
+    '只输出一个 JSON 对象，不要 Markdown、不要解释：{"action":"动作名","params":{...},"reply":"一句不超过80字的中文回复，可以是确认、计划或追问"}',
+    '如果用户的话含糊，action 用 help，reply 里友好地追问一个最关键的问题；如果信息足够，就直接给对应动作。'
   ].join('\n');
   const ctx=context?`\n当前情况：${context}`:'';
-  const user=`用户说：「${text}」${ctx}\n请分类并只输出 JSON。`;
-  return [{role:'system',content:system},{role:'user',content:user}];
+  const messages=[{role:'system',content:system}];
+  for(const item of Array.isArray(history)?history.slice(-10):[]){
+    const role=item?.role==='assistant'?'assistant':'user';
+    const content=String(item?.content||'').replace(/\s+/g,' ').trim().slice(0,300);
+    if(content)messages.push({role,content});
+  }
+  messages.push({role:'user',content:`用户说：「${text}」${ctx}\n请结合上面的对话历史判断，并只输出 JSON。`});
+  return messages;
 }

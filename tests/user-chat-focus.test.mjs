@@ -23,12 +23,14 @@ test('用户对话提示词：直接回应用户最后一句，不再把旧的�
   assert.match(userText,/【用户最后一句】/);
 });
 
-test('AI 助手提示词：只保留创建居民/聊天/追问，不暴露后台动作',()=>{
-  const msgs=assistantMessages('我想创建一个居民','居民：纯纯');
+test('AI 助手提示词：只保留创建居民/聊天/追问，不暴露后台动作，并带入对话历史',()=>{
+  const msgs=assistantMessages('我想创建一个居民','居民：纯纯',[{role:'assistant',content:'你想做什么？'}]);
   const system=msgs.find(m=>m.role==='system')?.content||'';
   assert.match(system,/create_resident/,'应能创建居民');
   assert.match(system,/chat/,'应能和居民说话');
   assert.doesNotMatch(system,/invite|announce|staffing/,'不应有邀请码/公告/岗位能力');
-  const user=msgs.find(m=>m.role==='user')?.content||'';
+  assert.match(system,/没有管理员后台、邀请码、社会实验/,'应说明公开版没有这些功能');
+  assert.ok(msgs.some(m=>m.role==='assistant'&&m.content==='你想做什么？'),'对话历史应进入上下文');
+  const user=msgs.at(-1)?.content||'';
   assert.match(user,/我想创建一个居民/);
 });

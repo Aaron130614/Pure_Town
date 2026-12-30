@@ -17,7 +17,7 @@ let economySig='';
 let editorId='',editorAppearance=normalizeAppearance({});
 let feedFilter='all',talkFilter='all',networkFocusId='';
 let aiDraftBusy=false,aiDraftSeq=0,editorDraft=null;
-let assistantBusy=false,assistantSeq=0;
+let assistantBusy=false,assistantSeq=0,assistantHistory=[];
 let pollTimer=null,lastRdSig='',paintStarted=false;
 let actorEls=new Map(),placeBuilt=false,buildingSig='',baseHitsBuilt=false,mapSlots=new Map();
 let mapZoom=1,mapPanX=0,mapPanY=0,mapDragging=null,mapMoved=false,suppressMapClick=false,mapZoomAt=0;
@@ -1717,6 +1717,7 @@ function setAssistantBusy(busy){
 function resetAssistant(){
   assistantSeq++;
   assistantBusy=false;
+  assistantHistory=[];
   const log=$('assistantLog');if(log)log.innerHTML='';
   const input=$('assistantInput');if(input)input.value='';
   const err=$('assistantError');if(err)err.textContent='';
@@ -1735,6 +1736,8 @@ function openAssistant(){
 function handleAssistantResult(result,userText){
   const action=String(result?.action||'help');
   const reply=String(result?.reply||'').trim();
+  if(reply)assistantHistory.push({role:'assistant',content:reply});
+  if(assistantHistory.length>20)assistantHistory=assistantHistory.slice(-20);
   if(action==='create_resident'){
     const idea=String(result.idea||userText||'').trim()||String(userText||'').trim();
     if(reply)appendAssistantMessage('bot',reply);
@@ -1760,7 +1763,7 @@ function handleAssistantResult(result,userText){
     },420);
     return;
   }
-  appendAssistantMessage('bot',reply||'我还不太确定你想做什么，可以说得更具体一点吗？比如“创建一个爱钓鱼的退休船长”或“和纯纯聊天”。');
+  appendAssistantMessage('bot',reply||'我可以帮你创建居民，或者打开和某位居民的对话。你想做哪一件？');
 }
 async function submitAssistant(e){
   e?.preventDefault();
@@ -1771,17 +1774,20 @@ async function submitAssistant(e){
   const err=$('assistantError');if(err)err.textContent='';
   appendAssistantMessage('user',text);
   input.value='';
+  assistantHistory.push({role:'user',content:text});
+  if(assistantHistory.length>20)assistantHistory=assistantHistory.slice(-20);
   const typing=appendAssistantTyping();
   const seq=++assistantSeq;
   setAssistantBusy(true);
   try{
-    const result=await request('/api/assistant','POST',{text});
+    const result=await request('/api/assistant','POST',{text,history:assistantHistory.slice(0,-1).slice(-10)});
     if(seq!==assistantSeq)return;
     typing?.remove();
     handleAssistantResult(result,text);
   }catch(error){
     if(seq!==assistantSeq)return;
     typing?.remove();
+    if(assistantHistory.at(-1)?.role==='user')assistantHistory.pop();
     const message=error.message||'助手暂时没响应，请稍后再试。';
     if(err)err.textContent=message;
     appendAssistantMessage('error',message);

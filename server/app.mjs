@@ -14,7 +14,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='7.3.0';
+export const APP_VERSION='7.3.1';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -415,13 +415,21 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
         if(text.length<2)throw httpError('先说说你想做什么',400);
         const api=resolveApi(store.db,store,user.id);
         if(!api?.endpoint||!api?.model)throw httpError('尚未配置模型 API',400);
+        const history=Array.isArray(body.history)
+          ?body.history.slice(-10).map(x=>({role:x?.role==='assistant'?'assistant':'user',content:clean(x?.content,400)})).filter(x=>x.content)
+          :[];
+        const unsupported=/(社会实验|实验台|传话实验|传话|谣言|流言|蜚语|管理员后台|邀请码|注册码|审批|世界控制|算力面板|岗位管理|调整岗位|社区公告|发公告)/.test(text);
         // 先用关键词做确定性分流，覆盖朋友最常说的几种话，避免小模型分类不稳。
         const quickIntent=()=>{
+          if(unsupported)return 'unsupported';
           if(/创建|新建|设计|造一个|建一个|加一个|来一个|写一个|做一个|捏一个/.test(text))return 'create_resident';
           if(/聊天|说话|聊聊|对话|谈谈|找.{0,6}聊|和.{0,6}(聊|说|说话)/.test(text))return 'chat';
           return null;
         };
         const qi=quickIntent();
+        if(qi==='unsupported'){
+          return json(res,200,{ok:true,action:'help',reply:'这个是公开精简版，没有管理员后台、邀请码、社会实验/传话实验和公告等功能；这里可以创建居民、和居民聊天。你想先创建一位居民，还是和哪位居民聊聊？'});
+        }
         if(qi==='create_resident'){
           return json(res,200,{ok:true,action:'create_resident',idea:text,reply:'好的，我帮你生成这个居民'});
         }
@@ -432,13 +440,13 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
         const context=`居民：${store.world.residents.map(r=>r.name).join('、')||'暂无'}。`;
         let result;
         try{
-          result=await chatJson(api,{system:'',user:'',messages:assistantMessages(text,context),temperature:0.4,maxTokens:260});
+          result=await chatJson(api,{system:'',user:'',messages:assistantMessages(text,context,history),temperature:0.4,maxTokens:320});
         }catch(error){
           throw httpError(error instanceof AiError?error.message:'助手暂时没响应，请稍后再试',400);
         }
         const action=clean(String(result?.action||'help'),20);
         const params=result?.params&&typeof result?.params==='object'?result.params:{};
-        const reply=clean(String(result?.reply||''),120);
+        const reply=clean(String(result?.reply||''),200);
         // create_resident/chat 返回参数让前端路由到对应面板。
         if(action==='create_resident'){
           return json(res,200,{ok:true,action,idea:clean(params.idea||text,400),reply:reply||'好的，我帮你创建居民'});
@@ -448,7 +456,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
           const r=store.world.residents.find(x=>x.name===rname||x.name.includes(rname));
           return json(res,200,{ok:true,action,resident:r?r.id:null,residentName:r?.name||rname,reply:reply||(r?'这就打开和TA的对话':'没找到这位居民，换个名字试试')});
         }
-        return json(res,200,{ok:true,action:'help',reply:reply||'我还不太确定你想做什么，可以说得更具体一点吗？比如“创建一个爱钓鱼的退休船长”。'});
+        return json(res,200,{ok:true,action:'help',reply:reply||'我可以帮你创建居民，或者打开和某位居民的对话。你想做哪一件？'});
       }
       if(req.method==='POST'&&path==='/api/feedback'){
         if(!user)throw httpError('请先登录',401);

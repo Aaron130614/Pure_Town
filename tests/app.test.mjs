@@ -347,3 +347,15 @@ test('模型失败时不会伪造台词，只标记居民卡住',async t=>{
   assert.equal(state.body.conversations.length,0,'失败时不应编造对话');
   assert.ok(state.body.server.lastError===undefined,'管理员专属错误字段已移除');
 });
+
+test('AI 助手：公开版明确说明没有社会实验/后台功能，不再硬把“实验”当成创建居民',async t=>{
+  const {session,app}=await setup(t,fakeChat);
+  const user=session();
+  await user('/api/auth/register',{method:'POST',body:{username:'user',displayName:'用户',password:'password123'}});
+  const res=await user('/api/assistant',{method:'POST',body:{text:'我想要一个传话实验',history:[{role:'assistant',content:'你想做什么？'}]}});
+  assert.equal(res.status,200,JSON.stringify(res.body));
+  assert.equal(res.body.action,'help');
+  assert.match(res.body.reply,/公开精简版/);
+  assert.match(res.body.reply,/社会实验/);
+  assert.equal(app.store.db.lab,undefined,'公开版不应创建实验数据');
+});
