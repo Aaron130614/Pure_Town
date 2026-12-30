@@ -1307,6 +1307,7 @@ export class Engine{
       if(res.activity==='sleep')continue;
       if(!this.#personalityDue(res))continue;
       this.#compactPersonality(res);
+      break; // 一次只整理一位，避免多人同时被压缩任务占住
     }
   }
   async #compactPersonality(res){
