@@ -1,0 +1,1294 @@
+import {randomUUID} from 'node:crypto';
+import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,routePointsIn,plotById} from '../shared/layout.mjs';
+import {normalizeAppearance} from '../shared/appearance.mjs';
+import {routineFor,nextChildName,addInterestUnique} from '../shared/life.mjs';
+import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
+import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
+import {DEMO_RESIDENTS} from './demo.mjs';
+import {CURRENCY,hourlyWage,mealCost} from '../shared/economy.mjs';
+import {ensureStaffing} from '../shared/staffing.mjs';
+import {facilityForActivity} from '../shared/facilities.mjs';
+
+const SIM_MINUTES_PER_SECOND=2;
+const MAX_TOTAL_RESIDENTS=48;
+const MAX_CHAT_MESSAGES=16;
+const MIN_CHAT_MESSAGES=6; // 至少 3 个来回，才允许模型用 end:true 主动结束，避免两三句就断
+const MAX_MEMORIES=80;
+const MAX_EVENTS=320;
+const MAX_CONVERSATIONS=70;
+const MAX_DIARY=40;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,Number.isFinite(Number(value))?Number(value):min));
+const cleanText=(value,max)=>{
+  if(typeof value!=='string')return '';
+  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+};
+const cleanError=error=>cleanText(
+  error instanceof AiError?error.message:(error?.message||'模型调用失败'),
+  160
+)||'模型调用失败';
+
+function activityRates(activity){
+  switch(activity){
+    case 'sleep':return {energy:12,social:-1,fun:-1,hunger:-4};
+    case 'eat':return {energy:1,social:2,fun:3,hunger:18};
+    case 'social':return {energy:-2,social:16,fun:7,hunger:-4};
+    case 'read':return {energy:1,social:-4,fun:9,hunger:-4};
+    case 'exercise':return {energy:-6,social:2,fun:8,hunger:-7};
+    case 'relax':return {energy:4,social:-2,fun:5,hunger:-4};
+    case 'work':return {energy:-5,social:-2,fun:-1,hunger:-6};
+    case 'cook':return {energy:-2,social:1,fun:5,hunger:12};
+    case 'shop':return {energy:-1,social:1,fun:4,hunger:5};
+    case 'wander':return {energy:-2,social:0,fun:5,hunger:-4};
+    case 'create':return {energy:-2,social:-2,fun:9,hunger:-4};
+    case 'music':return {energy:0,social:2,fun:9,hunger:-4};
+    case 'shower':return {energy:2,social:-1,fun:2,hunger:-4};
+    case 'romance':return {energy:-2,social:12,fun:8,hunger:-4};
+    case 'family':return {energy:-2,social:8,fun:6,hunger:-5};
+    case 'build':return {energy:-7,social:-2,fun:2,hunger:-7};
+    default:return null;
+  }
+}
+
+class Limiter{
+  constructor(limit){
+    this.limit=Math.max(1,limit||1);
+    this.active=0;
+    this.queue=[];
+  }
+  async run(fn){
+    if(this.active>=this.limit)await new Promise(resolve=>this.queue.push(resolve));
+    this.active++;
+    try{return await fn()}
+    finally{
+      this.active--;
+      const next=this.queue.shift();
+      if(next)next();
+    }
+  }
+}
+
+function pathDistance(points){
+  let d=0;
+  for(let i=1;i<points.length;i++)d+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+  return d;
+}
+
+// Small models sometimes copy a Chinese action phrase into the activity enum.
+// Map it back to a valid activity instead of failing the whole decision.
+const ACTIVITY_KEYWORDS=[
+  ['sleep',['睡','打盹','做梦','卧床']],
+  ['shower',['洗澡','冲凉','淋浴']],
+  ['cook',['做饭','烹饪','煮饭','炒菜','烘焙']],
+  ['eat',['吃','餐','饭','咖啡','奶茶','零食','早餐','午餐','晚餐','夜宵']],
+  ['read',['读','书','阅读','诗','杂志','报纸']],
+  ['exercise',['运动','跑步','健身','锻炼','瑜伽','打球','游泳','骑车','散步']],
+  ['work',['工作','上班','加班','写代码','写作业','学习','任务','创业','做生意','开店','经营','接单','营业','打工','兼职']],
+  ['shop',['买','购物','采购','逛店','便利店']],
+  ['create',['画','创作','手工','设计','摄影','拍照','写作']],
+  ['music',['音乐','听歌','唱歌','吉他','钢琴','哼歌']],
+  ['social',['聊','社交','朋友','聚会','搭话','认识']],
+  ['romance',['约会','表白','恋爱','求婚','心动']],
+  ['family',['孩子','家人','陪孩子','家庭','照顾孩子']],
+  ['build',['建造','施工','盖房','装修','动工']],
+  ['wander',['逛','闲逛','走走','探索','兜风','旅行']],
+  ['relax',['发呆','休息','放松','躺','坐','晒太阳','看天']]
+];
+function matchActivityWords(text){
+  for(const [id,words] of ACTIVITY_KEYWORDS){
+    if(words.some(word=>text.includes(word)))return id;
+  }
+  return '';
+}
+export function normalizeActivity(raw,action=''){
+  const value=String(raw||'').trim();
+  if(ACTIVITIES.includes(value))return value;
+  // Prefer the explicitly chosen activity over incidental words in the action.
+  // e.g. activity="工作" + action="在咖啡店接班" must be work, not eat.
+  const explicit=matchActivityWords(value);
+  if(explicit)return explicit;
+  return matchActivityWords(String(action||''))||'relax';
+}
+
+export class Engine{
+  constructor({store,concurrency=2,chat=chatJson,resolve=resolveApi,onChange=()=>{}}){
+    this.store=store;
+    this.world=store.world;
+    this.db=store.db;
+    this.chat=chat;
+    this.resolve=resolve;
+    this.limiter=new Limiter(concurrency);
+    this.busy=new Set();
+    this.timer=null;
+    this.last=Date.now();
+    this.onChange=onChange;
+    this.lastError=null;
+    this.#ensureLife();
+    this.#recoverInterrupted();
+    // 重启后的旧错误不再挂在上方；让居民先重新尝试，新的失败会重新出现。
+    this.world.lastError=null;
+  }
+  #ensureLife(){
+    let changed=false;
+    this.world.buildings??=[];
+    this.world.families??=[];
+    this.world.playerChats??={};
+    this.world.transactions??=[];
+    // v6: 删除玩家镇民。旧存档里的聊天记录保留为“用户”对话，用户关系保留。
+    if(this.world.player){
+      for(const chat of Object.values(this.world.playerChats||{})){
+        for(const message of chat.messages||[])if(message.from==='player')message.name='用户';
+      }
+      delete this.world.player;
+      changed=true;
+    }
+    const nowDay=Math.floor(this.world.clock/1440)+1;
+    const nowMinute=this.world.clock%1440;
+    for(const res of this.world.residents||[]){
+      if(res.ownerId!=='town'&&DEMO_RESIDENTS.some(d=>d.name===res.name)){res.ownerId='town';changed=true}
+      if(!res.job){res.job=DEMO_RESIDENTS.find(d=>d.name===res.name)?.job||res.identity||'镇民';changed=true}
+      if(!res.homeId){res.homeId='home';changed=true}
+      if(!res.homeName){res.homeName=res.homeId==='home'?`纯纯公寓 · ${res.name}的房间`:`${res.name}的家`;changed=true}
+      if(!Array.isArray(res.routine)||!res.routine.length){res.routine=routineFor(res);changed=true}
+      res.relations??={};
+      if(!res.relations.player){res.relations.player={label:'刚认识',affinity:0,trust:10};changed=true}
+      if(!Array.isArray(res.selfChanges)){res.selfChanges=[];changed=true}
+      res.isChild??=false;
+      if(!Number.isFinite(Number(res.money))){res.money=res.isChild?CURRENCY.startingChild:CURRENCY.startingResident;changed=true}
+      if(!Number.isFinite(Number(res.savings))){res.savings=0;changed=true}
+      if(!Number.isFinite(Number(res.debt))){res.debt=0;changed=true}
+      // v7.1 修复：早期利息 bug 曾把欠款滚成天文数字，这里做一次性归零修复。
+      if(Number(res.debt)>10000){res.debt=0;changed=true}
+      if(Number(res.savings)>10000000){res.savings=0;changed=true}
+      // v7: 余额不再允许为负。历史负余额转为银行欠款，现金归零。
+      if((Number(res.money)||0)<0){res.debt=(Number(res.debt)||0)+Math.abs(Number(res.money));res.money=0;changed=true}
+      if(res.actionPay===undefined){res.actionPay=null;changed=true}
+      if(!Number.isFinite(res.lastRentDay)){res.lastRentDay=nowDay-(nowMinute>=360?0:1);changed=true}
+      if(res.userSuggestion===undefined){res.userSuggestion=null;changed=true}
+      if(res.lastFacility===undefined){res.lastFacility=null;changed=true}
+    }
+    ensureStaffing(this.world);
+    if(changed)this.#touch();
+  }
+  #recoverInterrupted(){
+    let changed=false;
+    for(const convo of this.world.conversations||[]){
+      if(convo.ended==null){
+        convo.ended=this.world.clock;
+        convo.status='stopped';
+        convo.summary=convo.summary||'这次对话被服务重启打断了。';
+        changed=true;
+      }
+    }
+    for(const res of this.world.residents||[]){
+      if(res.status==='thinking'||res.status==='chatting'||res.chatId){
+        res.status='idle';
+        res.activity=null;
+        res.chatId=null;
+        res.moving=null;
+        res.plan=null;
+        res.actionUntil=null;
+        res.actionPay=null;
+        res.error='';
+        res.nextThinkAt=this.world.clock;
+        res.action='';
+        changed=true;
+      }else if(res.status==='idle'&&/服务重启|刚才的思考/.test(res.action||'')){
+        res.action='';
+        changed=true;
+      }
+    }
+    if(changed){
+      this.#recordEvent('system','服务重启，未完成的思考和对话已中断；居民会重新开始安排。');
+      this.#touch();
+    }
+  }
+  start(){
+    if(this.timer)return;
+    this.last=Date.now();
+    this.timer=setInterval(()=>this.#tick(),1000);
+    this.timer.unref?.();
+  }
+  stop(){if(this.timer)clearInterval(this.timer);this.timer=null}
+  #touch(){this.store.saveWorld();this.onChange()}
+  #apiForOwner(ownerId){
+    const api=this.resolve(this.db,this.store,ownerId);
+    return api||this.resolve(this.db,this.store,null);
+  }
+  #resident(id){return this.world.residents.find(r=>r.id===id)}
+  #alive(res){return !!res&&this.world.residents.some(r=>r.id===res.id)}
+  #recordEvent(type,text,extra={}){
+    const event={id:++this.world.serial,type,text,clock:this.world.clock,...extra};
+    this.world.events.unshift(event);
+    if(this.world.events.length>MAX_EVENTS)this.world.events.length=MAX_EVENTS;
+    return event;
+  }
+  #addMemory(res,text,kind='life',importance=2,about=[]){
+    if(!this.#alive(res))return;
+    res.memories??=[];
+    res.memories.push({id:randomUUID(),clock:this.world.clock,kind,text:cleanText(text,200),importance,about});
+    if(res.memories.length>MAX_MEMORIES)res.memories.splice(0,res.memories.length-MAX_MEMORIES);
+  }
+  #addInterest(res,interest){
+    const out=addInterestUnique(res.interests,interest);
+    res.interests=out.list;
+    return out.added;
+  }
+  #addGrowth(res,growth){
+    const word=cleanText(growth,60);
+    if(!word)return false;
+    res.growth??=[];
+    res.growth.push(word);
+    if(res.growth.length>10)res.growth.splice(0,res.growth.length-10);
+    return true;
+  }
+  #relationsForNew(res){
+    res.relations??={};
+    for(const other of this.world.residents){
+      if(other.id===res.id)continue;
+      res.relations[other.id]??={affinity:0,trust:8,label:'刚认识'};
+      other.relations??={};
+      other.relations[res.id]??={affinity:0,trust:8,label:'刚认识'};
+    }
+  }
+  #validateResidentInput(input,existing=null){
+    const raw=input&&typeof input==='object'?input:{};
+    const name=cleanText(raw.name??existing?.name,12);
+    if(!name||name.length<1)throw new Error('请填写角色名（1-12 个字）');
+    if(/[<>]/.test(name))throw new Error('角色名不能包含尖括号');
+    if(this.world.residents.some(r=>r.id!==existing?.id&&r.name===name))throw new Error('镇上已经有同名居民了');
+    const identity=cleanText(raw.identity??existing?.identity,24)||'镇民';
+    const job=cleanText(raw.job??existing?.job,24)||identity;
+    const personality=cleanText(raw.personality??existing?.personality,180)||'温和、有自己的小主意';
+    const speaking=cleanText(raw.speaking??existing?.speaking,90)||'自然、口语化';
+    const goal=cleanText(raw.goal??existing?.goal,140)||'把日子过好';
+    const secret=cleanText(raw.secret??existing?.secret,180);
+    const ageRaw=raw.age??existing?.age;
+    const age=Number.isFinite(Number(ageRaw))?clamp(Number(ageRaw),16,99):undefined;
+    const interests=Array.isArray(raw.interests)
+      ?raw.interests
+      :typeof raw.interests==='string'
+        ?raw.interests.split(/[,，、\s]+/)
+        :existing?.interests||[];
+    const tags=interests.map(x=>cleanText(String(x),14)).filter(Boolean).slice(0,10);
+    return {
+      name,identity,job,personality,speaking,goal,secret,age,interests:tags,
+      appearance:normalizeAppearance(raw.appearance??existing?.appearance)
+    };
+  }
+  createResident(userId,input){
+    const user=this.db.users.find(u=>u.id===userId);
+    if(!user)throw new Error('账号不存在');
+    if(this.world.residents.length>=MAX_TOTAL_RESIDENTS)throw new Error('镇上最多容纳 '+MAX_TOTAL_RESIDENTS+' 位居民');
+    const owned=this.world.residents.filter(r=>r.ownerId===userId).length;
+    const max=Math.max(1,Math.min(48,Number(this.db.settings?.maxResidentsPerUser)||1));
+    if(owned>=max)throw new Error('每位用户最多创建 '+max+' 位居民');
+    const data=this.#validateResidentInput(input);
+    const res={
+      id:randomUUID(),ownerId:userId,name:data.name,identity:data.identity,job:data.job,age:data.age,
+      personality:data.personality,interests:data.interests,speaking:data.speaking,goal:data.goal,
+      secret:data.secret,appearance:data.appearance,
+      homeId:'home',homeName:`纯纯公寓 · ${data.name}的房间`,routine:routineFor({...data,homeId:'home'}),
+      isChild:false,parents:[],selfChanges:[],
+      location:'home',status:'idle',activity:null,action:'刚搬进来，正在整理房间',actionUntil:null,
+      mood:'有点新鲜',thought:'',error:'',nextThinkAt:this.world.clock+10,
+      needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
+      growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
+      money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,
+      userSuggestion:null,lastFacility:null
+    };
+    this.world.residents.push(res);
+    this.#relationsForNew(res);
+    ensureStaffing(this.world);
+    this.#recordEvent('movein',`${res.name} 搬进了纯纯公寓。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我搬进了纯纯公寓，开始和一群新室友一起生活。`,'life',4);
+    this.#touch();
+    return res;
+  }
+  updateResident(userId,residentId,input){
+    const user=this.db.users.find(u=>u.id===userId);
+    const res=this.#resident(residentId);
+    if(!user||!res)throw new Error('角色不存在');
+    if(res.ownerId!==userId)throw Object.assign(new Error('只能修改自己的角色'),{status:403});
+    const data=this.#validateResidentInput(input,res);
+    const oldName=res.name,oldJob=res.job,oldIdentity=res.identity;
+    Object.assign(res,data);
+    if(res.job!==oldJob||res.identity!==oldIdentity)res.routine=routineFor(res);
+    if(oldName!==res.name)this.#recordEvent('rename',`${oldName} 改名为 ${res.name}。`,{actorIds:[res.id]});
+    this.#touch();
+    return res;
+  }
+  removeResident(userId,residentId){
+    const user=this.db.users.find(u=>u.id===userId);
+    const res=this.#resident(residentId);
+    if(!user||!res)throw new Error('角色不存在');
+    if(res.ownerId!==userId)throw Object.assign(new Error('只能移除自己的角色'),{status:403});
+    this.#removeResidentInternal(res,'居民本人');
+    this.#touch();
+  }
+  #removeResidentInternal(res,by='系统'){
+    const convo=res.chatId&&this.world.conversations.find(c=>c.id===res.chatId);
+    if(convo&&convo.ended==null){
+      convo.ended=this.world.clock;convo.status='stopped';
+      for(const id of convo.members)if(id!==res.id){
+        const other=this.#resident(id);
+        if(other){other.chatId=null;other.status='idle';other.activity=null;other.action='刚才的对话被打断了';other.nextThinkAt=this.world.clock+8}
+        this.busy.delete(id);
+      }
+    }
+    this.busy.delete(res.id);
+    this.world.residents=this.world.residents.filter(r=>r.id!==res.id);
+    for(const other of this.world.residents)delete other.relations?.[res.id];
+    for(const c of this.world.conversations){
+      if(c.ended==null&&c.members.includes(res.id)){c.ended=this.world.clock;c.status='stopped'}
+    }
+    ensureStaffing(this.world);
+    this.#recordEvent('leave',`${res.name} 离开了纯纯镇。`,{actorIds:[res.id]});
+  }
+  removeUserResidents(userId){
+    for(const res of [...this.world.residents].filter(r=>r.ownerId===userId))this.#removeResidentInternal(res,'账号删除');
+    this.#touch();
+  }
+  #setRelationsAllRoommates(){
+    for(const a of this.world.residents){
+      a.relations??={};
+      for(const b of this.world.residents){
+        if(a.id===b.id)continue;
+        a.relations[b.id]={affinity:4,trust:14,label:'室友'};
+      }
+    }
+  }
+  seedDemo(adminId){
+    if(this.world.residents.length)throw new Error('小镇里已经有居民了。要重新开始，请先重置小镇。');
+    for(const demo of DEMO_RESIDENTS){
+      const data=this.#validateResidentInput(demo);
+      const res={
+        id:randomUUID(),ownerId:'town',name:data.name,identity:data.identity,job:data.job,age:data.age,
+        personality:data.personality,interests:data.interests,speaking:data.speaking,goal:data.goal,
+        secret:data.secret,appearance:data.appearance,
+        homeId:'home',homeName:`纯纯公寓 · ${data.name}的房间`,routine:routineFor({...data,homeId:'home'}),
+        isChild:false,parents:[],selfChanges:[],
+        location:'home',status:'idle',activity:null,action:'刚搬进来，正在整理行李',actionUntil:null,
+        mood:demo.mood||'有点新鲜',thought:'',error:'',nextThinkAt:this.world.clock,
+        needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
+        growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
+        money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null
+      };
+      this.world.residents.push(res);
+    }
+    this.world.transactions=[];
+    ensureStaffing(this.world);
+    this.#setRelationsAllRoommates();
+    for(const res of this.world.residents)this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
+    this.#recordEvent('system','六位新居民搬进了纯纯公寓。纯纯镇的故事开始了。');
+    this.#touch();
+  }
+  resetWorld(){
+    this.busy.clear();
+    this.world.residents=[];
+    this.world.conversations=[];
+    this.world.events=[];
+    this.world.notices=[];
+    this.world.clock=8*60;
+    this.world.paused=true;
+    this.world.speed=1;
+    this.world.serial=0;
+    this.world.diarySeq=0;
+    this.world.buildings=structuredClone(INITIAL_BUILDINGS);
+    this.world.families=[];
+    this.world.staffing={};
+    this.world.playerChats={};
+    this.world.transactions=[];
+    this.world.lastError=null;
+    this.lastError=null;
+    delete this.world.player;
+    this.#recordEvent('system','小镇重新开始了；镇民和用户都回到了新的起点。');
+    this.#touch();
+  }
+  pauseForIdle(){
+    if(this.world.paused)return false;
+    this.world.paused=true;
+    this.#recordEvent('system','一段时间没有人观察，小镇自动暂停了。');
+    this.#touch();
+    return true;
+  }
+  setPaused(paused){
+    if(!paused&&!hasAnyApi(this.db))throw new Error('还没有配置模型 API。请先在顶栏「模型 API」或 .env 中配置。');
+    this.world.paused=!!paused;
+    if(!paused){
+      this.last=Date.now();
+      // Residents that finished waiting while paused should get a chance to think.
+      for(const res of this.world.residents)if(res.status==='idle'&&res.nextThinkAt<this.world.clock)res.nextThinkAt=this.world.clock;
+    }
+    this.#touch();
+  }
+  setSpeed(speed){
+    const value=Number(speed);
+    if(![1,2,4].includes(value))throw new Error('速度只能是 1、2 或 4 倍');
+    this.world.speed=value;
+    this.#touch();
+  }
+  setConcurrency(value){
+    const n=Math.max(1,Math.min(8,Math.round(Number(value)||1)));
+    this.limiter.limit=n;
+    if(this.db.settings)this.db.settings.aiConcurrency=n;
+    this.store.saveDb();
+    return n;
+  }
+  announce(text,by){
+    const value=cleanText(text,160);
+    if(!value||value.length<2)throw new Error('公告至少写 2 个字');
+    const notice={id:randomUUID(),text:value,at:this.world.clock,by:cleanText(by,24)||'管理员'};
+    this.world.notices.unshift(notice);
+    this.world.notices=this.world.notices.slice(0,8);
+    this.#recordEvent('notice',`社区公告：${value}`,{by:notice.by});
+    this.#touch();
+    return notice;
+  }
+  clearNotices(){
+    this.world.notices=[];
+    this.#touch();
+  }
+  status(){
+    return {
+      clock:this.world.clock,paused:this.world.paused,speed:this.world.speed,
+      residents:this.world.residents.length,conversations:this.world.conversations.length,
+      messages:this.world.residents.reduce((n,r)=>n+(r.memories?.length||0),0),
+      busy:this.busy.size,active:this.limiter.active,queue:this.limiter.queue.length,lastError:this.world.lastError||null
+    };
+  }
+  #tick(){
+    const now=Date.now();
+    const dt=Math.min(5,Math.max(0,(now-this.last)/1000));
+    this.last=now;
+    if(this.world.paused)return;
+    const simMinutes=dt*SIM_MINUTES_PER_SECOND*this.world.speed;
+    this.world.clock+=simMinutes;
+    this.#updateNeeds(simMinutes);
+    for(const res of [...this.world.residents])this.#progress(res);
+    this.#checkBuilds();
+    this.#dailyEconomy();
+    this.#schedule();
+    this.#maybeReflect();
+    this.#touch();
+  }
+  #updateNeeds(minutes){
+    if(minutes<=0)return;
+    const hours=minutes/60;
+    for(const res of this.world.residents){
+      res.needs??={energy:70,social:50,fun:50,hunger:70};
+      const busyActivity=res.status==='acting'||res.status==='chatting'?res.activity:null;
+      const rates=busyActivity?activityRates(busyActivity):null;
+      if(rates){
+        res.needs.energy=clamp(res.needs.energy+rates.energy*hours,0,100);
+        res.needs.social=clamp(res.needs.social+rates.social*hours,0,100);
+        res.needs.fun=clamp(res.needs.fun+rates.fun*hours,0,100);
+        res.needs.hunger=clamp(res.needs.hunger+rates.hunger*hours,0,100);
+      }else{
+        res.needs.energy=clamp(res.needs.energy-4*hours,0,100);
+        res.needs.social=clamp(res.needs.social-5*hours,0,100);
+        res.needs.fun=clamp(res.needs.fun-4*hours,0,100);
+        res.needs.hunger=clamp(res.needs.hunger-7*hours,0,100);
+      }
+    }
+  }
+  #progress(res){
+    if(res.status==='moving'&&res.moving&&this.world.clock>=res.moving.end){
+      const target=res.moving.to;
+      const plan=res.plan;
+      res.moving=null;
+      res.location=target;
+      res.status='idle';
+      res.plan=null;
+      if(plan){
+        if(plan.lifeEvent&&this.#resolveLifeEvent(res,plan))return;
+        if(plan.build&&this.#startBuild(res,plan))return;
+        if(plan.talkTo&&this.#tryStartChat(res,plan.talkTo))return;
+        this.#startAction(res,plan);
+      }else res.nextThinkAt=this.world.clock;
+    }
+    if(res.status==='acting'&&res.actionUntil!=null&&this.world.clock>=res.actionUntil&&!this.busy.has(res.id)&&!res.chatId){
+      this.#settleWorkPay(res);
+      res.status='idle';
+      res.activity=null;
+      res.lastAction=res.action;
+      res.action='';
+      res.actionUntil=null;
+      res.nextThinkAt=this.world.clock;
+    }
+  }
+  #schedule(){
+    // Do not put every resident into "thinking" at once. With a local 8B model
+    // a six-person queue would freeze the whole town; keeping only as many
+    // decisions in flight as the model limiter allows leaves the others idle
+    // (and available as conversation partners).
+    let thinking=this.world.residents.reduce((n,r)=>n+(r.status==='thinking'?1:0),0);
+    for(const res of [...this.world.residents]){
+      if(res.isChild)continue;
+      if(thinking>=this.limiter.limit)break;
+      if(this.busy.has(res.id)||res.chatId)continue;
+      if(res.status==='moving'||res.status==='acting'||res.status==='thinking'||res.status==='chatting')continue;
+      if(this.world.clock<res.nextThinkAt)continue;
+      this.#decide(res);
+      thinking++;
+    }
+  }
+  #setError(res,error){
+    res.status='error';
+    res.activity=null;
+    res.error=cleanError(error);
+    res.nextThinkAt=this.world.clock+30;
+    this.lastError={at:this.world.clock,message:res.error,resident:res.name};
+    this.world.lastError={...this.lastError};
+    this.#recordEvent('error',`${res.name} 的行动没有成功：${res.error}`,{actorIds:[res.id]});
+  }
+  #apiForResident(res){
+    const owner=this.db.users.find(u=>u.id===res.ownerId);
+    if(owner?.disabled)return null;
+    return this.#apiForOwner(res.ownerId);
+  }
+  async #decide(res){
+    if(res.isChild||this.busy.has(res.id)||!this.#alive(res))return;
+    if(this.world.paused)return;
+    this.busy.add(res.id);
+    res.status='thinking';
+    res.activity=null;
+    res.error='';
+    this.#touch();
+    try{
+      const api=this.#apiForResident(res);
+      if(!api)throw new AiError('该居民的所有者没有配置模型 API，且全站也没有默认 API');
+      const data=await this.limiter.run(()=>this.chat(api,{
+        system:'',user:'',messages:decisionMessages(this.world,res),temperature:0.9,maxTokens:360
+      }));
+      if(!this.#alive(res))return;
+      const plan=this.#validateDecision(res,data);
+      res.thought=plan.thought;
+      res.mood=plan.mood;
+      this.lastError=null;this.world.lastError=null;
+      this.#applyPlan(res,plan);
+    }catch(error){
+      if(this.#alive(res))this.#setError(res,error);
+    }finally{
+      // If this decision started a conversation, the chat owns the busy lock
+      // until it finishes. Removing it here would let the resident be scheduled
+      // twice while still chatting.
+      if(!res.chatId)this.busy.delete(res.id);
+      this.#touch();
+    }
+  }
+  #validateDecision(res,data){
+    if(!data||typeof data!=='object')throw new AiError('模型没有返回决策对象');
+    const locs=allLocations(this.world);
+    const placeRaw=cleanText(String(data.place??''),40);
+    const actionRaw=cleanText(data.action,80).replace(/[。．.!！?？\s]+$/,'');
+    const thoughtRaw=cleanText(data.thought??data.thoughts,260);
+    let loc=locs.find(l=>l.id===placeRaw)||locs.find(l=>l.name===placeRaw||l.short===placeRaw);
+    if(!loc){
+      // The model occasionally leaves place empty or uses a place name in the
+      // action instead of the enum. Recover from the text; otherwise stay put.
+      const text=`${placeRaw} ${actionRaw} ${thoughtRaw}`;
+      loc=locs.find(l=>text.includes(l.name)||text.includes(l.short))
+        ||locs.find(l=>l.id===res.location)||locs[0];
+    }
+    // Optional construction project.
+    let build=null;
+    if(data.build&&typeof data.build==='object'){
+      const plot=plotById(cleanText(data.build.plot,40));
+      const type=buildingTypeById(cleanText(data.build.type,24));
+      if(plot&&type&&!buildingAt(this.world,plot.id)){
+        build={plot:plot.id,type:type.id,name:cleanText(data.build.name,24)||type.name};
+        loc=locs.find(l=>l.id===plot.id)||loc;
+      }
+    }
+    // Optional life event, only with a real target.
+    const talkRaw=cleanText(String(data.talkTo??''),50);
+    let target=null;
+    if(talkRaw&&talkRaw!=='null'&&talkRaw!=='none'&&talkRaw!==res.id){
+      target=this.world.residents.find(r=>r.id===talkRaw||r.name===talkRaw);
+      if(!target){
+        const matches=this.world.residents.filter(r=>r.id!==res.id&&(r.name.includes(talkRaw)||talkRaw.includes(r.name)));
+        if(matches.length===1)target=matches[0];
+      }
+      if(target&&target.id===res.id)target=null;
+    }
+    let lifeEvent=null;
+    const lifeRaw=cleanText(String(data.lifeEvent??''),20).toLowerCase();
+    if(!build&&target&&['confess','propose','havechild'].includes(lifeRaw)){
+      if(lifeRaw==='havechild'&&target.isChild)target=null;
+      if(target){
+        lifeEvent=lifeRaw==='havechild'?'haveChild':lifeRaw;
+        if(target.location!==res.location){
+          const targetLoc=locs.find(l=>l.id===target.location);
+          if(targetLoc)loc=targetLoc;
+        }
+      }
+    }
+    let activity=build?'build':normalizeActivity(data.activity,actionRaw);
+    if(!build&&activity==='build')activity='work';
+    if(lifeEvent)activity=lifeEvent==='haveChild'?'family':'romance';
+    let duration=Math.round(Number(data.duration)||60);
+    if(build)duration=clamp(duration||120,60,240);
+    else if(lifeEvent)duration=30;
+    else duration=clamp(duration,10,480);
+    // 自由换工作 / 找工作：不设职业白名单，也不要求管理员批准。
+    const jobRaw=typeof data.job==='string'?cleanText(data.job,24):'';
+    const job=(jobRaw&&!/^\d+$/.test(jobRaw)&&!['null','none','不换','不变','保持'].includes(jobRaw)&&jobRaw!==res.job)?jobRaw:null;
+    // 自由消费：AI 可以买任何自己描述的东西；金额由自己填，系统只检查钱包。
+    let purchase=null;
+    const buyRaw=data.purchase&&typeof data.purchase==='object'?data.purchase:(data.buy&&typeof data.buy==='object'?data.buy:null);
+    if(buyRaw){
+      const item=cleanText(buyRaw.item,40);
+      const amount=Math.round(Number(buyRaw.amount));
+      if(item&&Number.isFinite(amount)&&amount>=1&&amount<=300)purchase={item,amount};
+    }
+    // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。
+    let gift=null;
+    if(data.gift&&typeof data.gift==='object'){
+      const toRaw=cleanText(String(data.gift.to??''),40);
+      const amount=Math.round(Number(data.gift.amount));
+      if(toRaw&&Number.isFinite(amount)&&amount>=1&&amount<=200){
+        let who=this.world.residents.find(r=>r.id===toRaw||r.name===toRaw);
+        if(!who){
+          const matches=this.world.residents.filter(r=>r.id!==res.id&&(r.name.includes(toRaw)||toRaw.includes(r.name)));
+          if(matches.length===1)who=matches[0];
+        }
+        if(who&&who.id!==res.id)gift={to:who.id,name:who.name,amount};
+      }
+    }
+    // 银行：存款/取款/借款/还款，金额由居民自己填。
+    let bank=null;
+    if(data.bank&&typeof data.bank==='object'){
+      const action=cleanText(String(data.bank.action??''),12).toLowerCase();
+      const amount=Math.round(Number(data.bank.amount));
+      if(['deposit','withdraw','loan','repay'].includes(action)&&Number.isFinite(amount)&&amount>=1&&amount<=CURRENCY.loanLimit){
+        bank={action,amount};
+      }
+    }
+    return {
+      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,
+      action:actionRaw||('在'+loc.name+'待一会儿'),
+      mood:cleanText(data.mood,10)||'平静',
+      thought:thoughtRaw
+    };
+  }
+  #applyPlan(res,plan){
+    if(!this.#alive(res))return;
+    res.mood=plan.mood;
+    res.thought=plan.thought;
+    res.plan=plan;
+    if(plan.job&&plan.job!==res.job){
+      const old=res.job||'无业';
+      res.job=plan.job;
+      res.routine=routineFor(res);
+      this.#recordEvent('job',`${res.name} 换工作了：${old} → ${res.job}（时薪 ${hourlyWage(res.job)} 纯纯币）。`,{actorIds:[res.id]});
+      this.#addMemory(res,`我换了工作：现在是一名${res.job}。`,'life',4);
+    }
+    if(res.location===plan.place){
+      res.plan=null;
+      if(plan.lifeEvent&&this.#resolveLifeEvent(res,plan))return;
+      if(plan.build&&this.#startBuild(res,plan))return;
+      if(plan.talkTo&&this.#tryStartChat(res,plan.talkTo))return;
+      this.#startAction(res,plan);
+      return;
+    }
+    const points=routePointsIn(this.world,res.location,plan.place);
+    const minutes=Math.max(4,Math.round(pathDistance(points)/55));
+    res.moving={from:res.location,to:plan.place,path:points,start:this.world.clock,end:this.world.clock+minutes};
+    res.status='moving';
+    res.activity=null;
+    res.action='前往'+placeName(this.world,plan.place);
+    res.nextThinkAt=res.moving.end+plan.duration;
+    this.#recordEvent('move',`${res.name} 从${placeName(this.world,res.location)}出发，走向${placeName(this.world,plan.place)}。`,{actorIds:[res.id]});
+  }
+  #startAction(res,plan){
+    res.plan=null;
+    res.moving=null;
+    res.status='acting';
+    res.activity=plan.activity;
+    res.action=plan.action;
+    res.actionUntil=this.world.clock+plan.duration;
+    res.nextThinkAt=res.actionUntil;
+    res.mood=plan.mood||res.mood;
+    this.#settleStartCosts(res,plan);
+    const facility=this.#applyFacility(res,plan);
+    const alreadyHasPlace=/^在/.test(plan.action);
+    const place=placeName(this.world,res.location);
+    const useText=facility?`（用了${facility.name}）`:'';
+    this.#recordEvent('action',`${res.name} ${alreadyHasPlace?plan.action:`在${place}${plan.action}`}${useText}。`,{actorIds:[res.id]});
+    this.#addMemory(res,alreadyHasPlace?`我${plan.action}${facility?`，用了${facility.name}`:''}。`:`我在${place}${plan.action}${facility?`，用了${facility.name}`:''}。`,'life',2);
+  }
+  // 让房间里的设施真正发挥作用：按当前活动和建筑内设施给出需求加成。
+  #applyFacility(res,plan){
+    const facility=facilityForActivity(this.world,res.location,plan.activity);
+    if(!facility){res.lastFacility=null;return null}
+    res.needs??={energy:70,social:50,fun:50,hunger:70};
+    for(const [key,value] of Object.entries(facility.effects||{})){
+      if(key in res.needs)res.needs[key]=clamp((res.needs[key]??50)+value,0,100);
+    }
+    res.lastFacility={name:facility.name,room:facility.room,activity:plan.activity,label:facility.label,effects:facility.effects,clock:this.world.clock};
+    return facility;
+  }
+  #familyOf(residentId){
+    return (this.world.families||[]).find(f=>(f.partners||[]).includes(residentId))||null;
+  }
+  #startBuild(res,plan){
+    if(!plan?.build)return false;
+    const plot=plotById(plan.build.plot);
+    const type=buildingTypeById(plan.build.type);
+    if(!plot||!type||buildingAt(this.world,plot.id))return false;
+    const name=cleanText(plan.build.name,24)||type.name;
+    const duration=clamp(plan.duration||120,30,240);
+    const building={
+      id:plot.id,plotId:plot.id,kind:type.id,name,short:type.short||type.name,built:false,
+      buildUntil:this.world.clock+duration,builderId:res.id,ownerId:res.ownerId,
+      homeFor:type.id==='house'?res.id:null,desc:type.desc||plot.desc,createdAt:this.world.clock
+    };
+    this.world.buildings.push(building);
+    res.plan=null;res.moving=null;res.status='acting';res.activity='build';
+    res.action=`在${plot.name}建造「${name}」`;res.actionUntil=building.buildUntil;res.nextThinkAt=building.buildUntil;res.actionPay=null;
+    res.mood=plan.mood||res.mood;
+    this.#recordEvent('build',`${res.name} 开始在${plot.name}建造「${name}」。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我决定在${plot.name}建造「${name}」。`,'life',3);
+    this.#touch();
+    return true;
+  }
+  #checkBuilds(){
+    let changed=false;
+    for(const b of this.world.buildings||[]){
+      if(b.built||b.buildUntil==null||this.world.clock<b.buildUntil)continue;
+      b.built=true;b.builtAt=this.world.clock;
+      const builder=this.#resident(b.builderId);
+      if(b.homeFor&&builder){
+        builder.homeId=b.plotId;builder.homeName=b.name;
+        this.#addMemory(builder,`我建好了「${b.name}」，从今天起那里就是我的家。`,'life',5);
+      }else if(builder){
+        this.#addMemory(builder,`我参与建造的「${b.name}」完工了。`,'life',3);
+      }
+      this.#recordEvent('build-done',`「${b.name}」建成了，${b.kind==='house'?'镇民又有了一个自己的家':'小镇多了一处新设施'}。`,{actorIds:builder?[builder.id]:[]});
+      changed=true;
+    }
+    if(changed)ensureStaffing(this.world);
+    return changed;
+  }
+  #resolveLifeEvent(res,plan){
+    const target=this.#resident(plan.talkTo);
+    if(!target||target.isChild||target.location!==res.location)return false;
+    if(target.chatId||target.status==='chatting'||target.activity==='sleep')return false;
+    const rel=res.relations?.[target.id]||{};const back=target.relations?.[res.id]||{};
+    const famRes=this.#familyOf(res.id);
+    const famTarget=this.#familyOf(target.id);
+    let text='',eventType='';
+    if(plan.lifeEvent==='confess'){
+      if(famRes||famTarget)return false;
+      // 只保留“对方不讨厌你”的最低情绪边界；没有硬性好感/信任门槛。
+      if((back.affinity||0)<0)return false;
+      res.relations[target.id]={...rel,label:'恋人'};
+      target.relations[res.id]={...back,label:'恋人'};
+      eventType='romance';
+      text=`${res.name} 向${target.name}表白了，两个人成为了恋人。`;
+      this.#addMemory(res,`我向${target.name}表白了，对方也喜欢我。`,'talk',7,[target.id]);
+      this.#addMemory(target,`${res.name}向我表白了，我答应和对方在一起。`,'talk',7,[res.id]);
+    }else if(plan.lifeEvent==='propose'){
+      if(famRes||famTarget)return false;
+      // 双方都确认是恋人即可求婚；没有额外数值门槛。
+      if(rel.label!=='恋人'||back.label!=='恋人')return false;
+      const fam={id:randomUUID(),partners:[res.id,target.id],marriedAt:this.world.clock,children:[]};
+      this.world.families.push(fam);
+      res.relations[target.id]={...rel,label:'配偶'};
+      target.relations[res.id]={...back,label:'配偶'};
+      eventType='marriage';
+      text=`${res.name} 向${target.name}求婚，两个人在纯纯镇结婚了。`;
+      this.#addMemory(res,`我和${target.name}结婚了。以后的日子要一起过。`,'talk',9,[target.id]);
+      this.#addMemory(target,`${res.name}向我求婚，我们结婚了。`,'talk',9,[res.id]);
+    }else if(plan.lifeEvent==='haveChild'){
+      const fam=this.world.families.find(f=>(f.partners||[]).includes(res.id)&&(f.partners||[]).includes(target.id));
+      if(!fam)return false;
+      if(this.world.residents.length>=MAX_TOTAL_RESIDENTS)return false;
+      if((rel.label||'')!=='配偶'||(back.label||'')!=='配偶')return false;
+      const child=this.#makeChild(res,target,fam);
+      eventType='birth';
+      text=`${res.name}和${target.name}迎来了孩子「${child.name}」。纯纯镇多了一位小居民。`;
+    }else return false;
+    res.status='acting';res.activity=plan.lifeEvent==='haveChild'?'family':'romance';
+    res.action=plan.lifeEvent==='confess'?`向${target.name}表白`:plan.lifeEvent==='propose'?`向${target.name}求婚`:`和${target.name}迎接孩子`;
+    res.actionUntil=this.world.clock+30;res.nextThinkAt=res.actionUntil;res.plan=null;res.moving=null;res.actionPay=null;
+    target.nextThinkAt=Math.max(target.nextThinkAt??0,this.world.clock+10);
+    this.#recordEvent(eventType,text,{actorIds:plan.lifeEvent==='haveChild'?[res.id,target.id,...this.world.families.find(f=>(f.partners||[]).includes(res.id)&&(f.partners||[]).includes(target.id))?.children?.slice(-1).map(c=>c.id)||[]]:[res.id,target.id]});
+    this.#touch();
+    return true;
+  }
+  #makeChild(a,b,fam){
+    const name=nextChildName(this.world.residents);
+    const pick=(x,y)=>Math.random()<0.5?x:y;
+    const appearance=normalizeAppearance({
+      skin:pick(a.appearance?.skin,b.appearance?.skin),hair:pick(a.appearance?.hair,b.appearance?.hair),
+      hairColor:pick(a.appearance?.hairColor,b.appearance?.hairColor),top:pick(a.appearance?.top,b.appearance?.top),
+      topColor:pick(a.appearance?.topColor,b.appearance?.topColor),bottom:pick(a.appearance?.bottom,b.appearance?.bottom),
+      bottomColor:pick(a.appearance?.bottomColor,b.appearance?.bottomColor),accessory:'none'
+    });
+    const child={
+      id:randomUUID(),ownerId:a.ownerId||'town',name,identity:'孩子',job:'孩子',age:0,
+      personality:'对世界充满好奇，正在学着表达自己',interests:[],speaking:'短句，喜欢问为什么',
+      goal:'慢慢长大，认识这个小镇',secret:'',appearance,isChild:true,parents:[a.id,b.id],
+      homeId:a.homeId||'home',homeName:a.homeName||'纯纯公寓',routine:[{start:0,end:1440,label:'睡觉、吃饭、玩耍',place:a.homeId||'home'}],
+      location:a.homeId||'home',status:'idle',activity:null,action:'在摇篮里睡觉',actionUntil:null,
+      mood:'安稳',thought:'',error:'',nextThinkAt:this.world.clock+1000000,
+      needs:{energy:90,social:40,fun:50,hunger:70},relations:{},memories:[],diary:[],
+      growth:[],selfChanges:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
+      money:CURRENCY.startingChild,lastRentDay:Math.floor(this.world.clock/1440)+1,actionPay:null
+    };
+    this.world.residents.push(child);
+    this.#relationsForNew(child);
+    child.relations[a.id]={...child.relations[a.id],label:'家人'};
+    child.relations[b.id]={...child.relations[b.id],label:'家人'};
+    a.relations[child.id]={affinity:60,trust:70,label:'家人'};
+    b.relations[child.id]={affinity:60,trust:70,label:'家人'};
+    fam.children??=[];
+    fam.children.push({id:child.id,name,parents:[a.id,b.id],bornAt:this.world.clock});
+    this.#addMemory(a,`我们有了孩子「${name}」。`,'family',9,[b.id,child.id]);
+    this.#addMemory(b,`我们有了孩子「${name}」。`,'family',9,[a.id,child.id]);
+    return child;
+  }
+  #tryStartChat(initiator,targetId){
+    const target=this.#resident(targetId);
+    if(!target||target.id===initiator.id)return false;
+    if(target.location!==initiator.location)return false;
+    if(this.busy.has(target.id)||target.chatId)return false;
+    if(target.status==='moving'||target.status==='thinking'||target.status==='chatting')return false;
+    if(target.activity==='sleep')return false;
+    // The initiator may be inside its own decision job (busy) when it chooses
+    // talkTo, so only an existing chat blocks starting a new one.
+    if(initiator.chatId)return false;
+    this.#startChat(initiator,target);
+    return true;
+  }
+  #startChat(a,b){
+    const convo={
+      id:randomUUID(),at:a.location,started:this.world.clock,ended:null,status:'live',
+      members:[a.id,b.id],memberNames:[a.name,b.name],messages:[],summary:'',error:''
+    };
+    this.world.conversations.unshift(convo);
+    if(this.world.conversations.length>MAX_CONVERSATIONS)this.world.conversations.length=MAX_CONVERSATIONS;
+    for(const [res,other] of [[a,b],[b,a]]){
+      this.busy.add(res.id);
+      res.plan=null;res.moving=null;res.chatId=convo.id;res.status='chatting';
+      res.activity='social';res.action='和'+other.name+'聊天';res.actionUntil=null;res.nextThinkAt=null;res.actionPay=null;
+      res.location=convo.at;
+    }
+    a.talks=(a.talks||0)+1;b.talks=(b.talks||0)+1;
+    this.#recordEvent('chat-start',`${a.name} 在${placeName(this.world,convo.at)}和 ${b.name} 聊了起来。`,{actorIds:[a.id,b.id],conversationId:convo.id});
+    this.#runChat(convo,a.id,b.id);
+  }
+  #chatActive(convo){
+    return this.world.conversations.some(c=>c.id===convo.id)&&convo.ended==null;
+  }
+  async #waitWhilePaused(convo){
+    while(this.world.paused){
+      if(!this.#chatActive(convo))return false;
+      await sleep(400);
+    }
+    return this.#chatActive(convo);
+  }
+  async #runChat(convo,aId,bId){
+    const a=this.#resident(aId),b=this.#resident(bId);
+    const api=this.#apiForResident(a)||this.#apiForResident(b);
+    let failure='';
+    try{
+      if(!api)throw new AiError('对话双方都没有可用的模型 API');
+      for(let turn=0;turn<MAX_CHAT_MESSAGES;turn++){
+        if(!await this.#waitWhilePaused(convo))break;
+        const speakerId=turn%2===0?aId:bId;
+        const speaker=this.#resident(speakerId);
+        const other=this.#resident(speakerId===aId?bId:aId);
+        if(!speaker||!other||!this.#chatActive(convo))break;
+        const data=await this.limiter.run(()=>this.chat(api,{
+          system:'',user:'',messages:conversationMessages(this.world,speaker,other,convo),temperature:0.85,maxTokens:240
+        }));
+        if(!this.#chatActive(convo))break;
+        const say=cleanText(data?.say,220);
+        if(!say)break;
+        // Small local models sometimes loop and repeat the previous line.
+        // End the chat rather than showing an identical exchange.
+        if(convo.messages.some(m=>m.say===say))break;
+        convo.messages.push({from:speaker.id,name:speaker.name,say,clock:this.world.clock});
+        // 只有聊满 MIN_CHAT_MESSAGES 句后才接受模型的主动结束；否则忽略 end，继续往下聊。
+        if(data?.end===true&&convo.messages.length>=MIN_CHAT_MESSAGES)break;
+        if(convo.messages.length>=MAX_CHAT_MESSAGES)break;
+      }
+      convo.ended=this.world.clock;
+      if(convo.messages.length===0){
+        convo.status='failed';convo.summary='这次对话没有成功开始。';convo.error=failure||'模型没有给出可用的台词';
+      }else{
+        convo.status='done';
+        let wrap=null;
+        const nowA=this.#resident(aId),nowB=this.#resident(bId);
+        if(nowA&&nowB){
+          try{
+            wrap=await this.limiter.run(()=>this.chat(api,{
+              system:'',user:'',messages:wrapupMessages(this.world,nowA,nowB,convo),temperature:0.35,maxTokens:620
+            }));
+          }catch(error){
+            convo.error=cleanError(error);
+          }
+        }
+        this.#finishConversation(convo,nowA,nowB,wrap);
+      }
+    }catch(error){
+      failure=cleanError(error);
+      convo.ended=this.world.clock;convo.status=convo.messages.length?'done':'failed';
+      convo.error=failure;
+      if(!convo.summary)convo.summary=convo.messages.length?'对话中断了。':'这次对话没有成功开始。';
+      if(this.world.conversations.some(c=>c.id===convo.id)){
+        this.lastError={at:this.world.clock,message:failure,resident:convo.members.map(id=>this.#resident(id)?.name).filter(Boolean).join('、')};
+        this.world.lastError={...this.lastError};
+        this.#recordEvent('error',`对话没有顺利完成：${failure}`,{actorIds:convo.members,conversationId:convo.id});
+      }
+      this.#finishConversation(convo,this.#resident(aId),this.#resident(bId),null);
+    }finally{
+      for(const id of [aId,bId]){
+        const res=this.#resident(id);
+        if(res&&res.chatId===convo.id){
+          res.chatId=null;
+          if(res.status==='chatting'){res.status='idle';res.activity=null;res.action='刚聊完天';res.nextThinkAt=this.world.clock+8}
+        }
+        this.busy.delete(id);
+      }
+      this.#touch();
+    }
+  }
+  #finishConversation(convo,a,b,wrap){
+    // A world reset can retire this conversation while its model calls are in flight.
+    if(!this.world.conversations.some(c=>c.id===convo.id))return;
+    const summary=cleanText(wrap?.summary,90)||(convo.messages.length?`${a?.name||'有人'}和${b?.name||'有人'}聊了一会儿。`:'');
+    convo.summary=summary;
+    if(a&&b){
+      this.#applyWrapup(a,b,wrap?.a,convo);
+      this.#applyWrapup(b,a,wrap?.b,convo);
+      this.#recordEvent('conversation',`${a.name}和${b.name}聊了一会儿：${summary}`,{actorIds:[a.id,b.id],conversationId:convo.id});
+      this.lastChatSummary=summary;
+      if(!convo.error){this.lastError=null;this.world.lastError=null}
+    }else{
+      this.#recordEvent('conversation',`一场对话结束了：${summary}`,{conversationId:convo.id});
+    }
+  }
+  #applyWrapup(res,other,out,convo){
+    if(!this.#alive(res)||!out||typeof out!=='object')return;
+    if(out.memory){
+      this.#addMemory(res,out.memory,'talk',6,[other.id]);
+    }else if(convo.messages.length){
+      this.#addMemory(res,`我和${other.name}聊了一会儿。`,'talk',4,[other.id]);
+    }
+    const old=res.relations?.[other.id]||{affinity:0,trust:10,label:'室友'};
+    const rel={
+      affinity:clamp((old.affinity||0)+clamp(Number(out.affinityDelta)||0,-15,18),-100,100),
+      trust:clamp((old.trust??10)+clamp(Number(out.trustDelta)||0,-10,15),0,100),
+      label:RELATION_LABELS.includes(out.label)?out.label:(old.label||'室友')
+    };
+    res.relations??={};
+    res.relations[other.id]=rel;
+    if(out.newInterest&&this.#addInterest(res,out.newInterest)){
+      this.#recordEvent('growth',`${res.name} 最近对「${cleanText(out.newInterest,12)}」产生了兴趣。`,{actorIds:[res.id]});
+    }
+    if(out.growth&&this.#addGrowth(res,out.growth)){
+      this.#recordEvent('growth',`${res.name} 似乎有了一点变化：${cleanText(out.growth,60)}`,{actorIds:[res.id]});
+    }
+    // A conversation can genuinely reshape someone's goal, personality or way of
+    // speaking. Keep it rare and incremental: one self-revision per 6 sim hours,
+    // and never wipe out the old personality — append the new insight instead.
+    const goalUpdate=cleanText(out.goalUpdate,90);
+    const personalityUpdate=cleanText(out.personalityUpdate,90);
+    const speakingUpdate=cleanText(out.speakingUpdate,60);
+    if((goalUpdate||personalityUpdate||speakingUpdate)&&this.world.clock-(res.lastSelfChangeAt??-99999)>=360){
+      const changes=[];
+      if(goalUpdate&&goalUpdate!==res.goal){
+        changes.push({kind:'goal',from:res.goal||'',to:goalUpdate});
+        res.goal=goalUpdate;
+      }
+      if(personalityUpdate){
+        const next=cleanText(`${res.personality||''}；${personalityUpdate}`,240);
+        if(next!==res.personality){changes.push({kind:'personality',from:res.personality||'',to:next});res.personality=next}
+      }
+      if(speakingUpdate&&speakingUpdate!==res.speaking){
+        changes.push({kind:'speaking',from:res.speaking||'',to:speakingUpdate});
+        res.speaking=speakingUpdate;
+      }
+      if(changes.length){
+        res.selfChanges??=[];
+        for(const change of changes){
+          res.selfChanges.push({clock:this.world.clock,by:other.name,...change});
+          if(res.selfChanges.length>20)res.selfChanges.splice(0,res.selfChanges.length-20);
+        }
+        res.lastSelfChangeAt=this.world.clock;
+        const summary=changes.map(c=>c.kind==='goal'?`近期目标变成「${c.to}」`:c.kind==='personality'?`性格多了一点「${c.to.split('；').pop()}」`:`说话方式变成「${c.to}」`).join('，');
+        this.#recordEvent('self',`${res.name} 和${other.name}聊过之后，${summary}。`,{actorIds:[res.id,other.id]});
+        this.#addMemory(res,`和${other.name}聊过之后，我好像有一点变了：${summary}。`,'self',5,[other.id]);
+      }
+    }
+  }
+  #entityName(id){
+    if(id==='town')return '纯纯镇';
+    if(id==='bank')return CURRENCY.bankName;
+    if(id==='player')return '用户';
+    return this.#resident(id)?.name||'镇上';
+  }
+  #recordTx(type,fromId,toId,amount,note,place){
+    const value=Math.round(Number(amount)||0);
+    const tx={
+      id:randomUUID(),type,from:fromId,to:toId,
+      fromName:this.#entityName(fromId),toName:this.#entityName(toId),
+      amount:value,note:cleanText(note,80),place:place||'',
+      clock:Math.round(this.world.clock),at:Date.now()
+    };
+    this.world.transactions??=[];
+    this.world.transactions.unshift(tx);
+    if(this.world.transactions.length>600)this.world.transactions.length=600;
+    return tx;
+  }
+  // 统一扣款：现金不足时把差额记为银行欠款，余额永不为负。
+  #charge(res,amount,type,note,place){
+    amount=Math.round(Number(amount)||0);
+    if(amount<=0)return {paid:0,shortfall:0};
+    const cash=Math.max(0,Number(res.money)||0);
+    const paid=Math.min(cash,amount);
+    const shortfall=amount-paid;
+    res.money=cash-paid;
+    if(shortfall>0){
+      res.debt=(Number(res.debt)||0)+shortfall;
+      this.#recordTx('debt','bank',res.id,shortfall,note+'（赊账）',place);
+    }
+    if(paid>0)this.#recordTx(type,res.id,'town',paid,note,place);
+    return {paid,shortfall};
+  }
+  // 银行操作：存款/取款/借款/还款。
+  #applyBank(res,bank){
+    if(!bank)return;
+    const amount=bank.amount;
+    const cash=Math.max(0,Number(res.money)||0);
+    const savings=Math.max(0,Number(res.savings)||0);
+    const debt=Math.max(0,Number(res.debt)||0);
+    if(bank.action==='deposit'){
+      const take=Math.min(cash,amount);
+      if(take<=0){this.#addMemory(res,'我想存钱，但身上没有现金。','life',2);return}
+      res.money=cash-take;res.savings=savings+take;
+      this.#recordTx('deposit',res.id,'bank',take,'存入银行','bank');
+      this.#addMemory(res,`我往银行存了${take}纯纯币。`,'life',2);
+    }else if(bank.action==='withdraw'){
+      const take=Math.min(savings,amount);
+      if(take<=0){this.#addMemory(res,'我想取钱，但账户里没有存款。','life',2);return}
+      res.savings=savings-take;res.money=cash+take;
+      this.#recordTx('withdraw','bank',res.id,take,'从银行取出','bank');
+      this.#addMemory(res,`我从银行取出了${take}纯纯币。`,'life',2);
+    }else if(bank.action==='loan'){
+      const cap=Math.max(0,CURRENCY.loanLimit-debt);
+      const take=Math.min(cap,amount);
+      if(take<=0){this.#addMemory(res,'我想借款，但额度已经用完。','life',2);return}
+      res.debt=debt+take;res.money=cash+take;
+      this.#recordTx('loan','bank',res.id,take,'向银行借款','bank');
+      this.#addMemory(res,`我向银行借了${take}纯纯币。`,'life',3);
+    }else if(bank.action==='repay'){
+      const pay=Math.min(cash,debt,amount);
+      if(pay<=0){this.#addMemory(res,'我想还钱，但手头现金不够。','life',2);return}
+      res.money=cash-pay;res.debt=debt-pay;
+      this.#recordTx('repay',res.id,'bank',pay,'偿还银行欠款','bank');
+      this.#addMemory(res,`我还了银行${pay}纯纯币。`,'life',3);
+    }
+  }
+  // 一次行动的即时经济结算：先银行，再吃饭/做饭、购买、赠予，以及工作工资的挂账。
+  #settleStartCosts(res,plan){
+    if(!plan)return;
+    this.#applyBank(res,plan.bank);
+    const place=res.location;
+    const meal=mealCost(plan.activity,place);
+    if(meal>0){
+      this.#charge(res,meal,'meal',plan.activity==='cook'?'做饭食材':'吃饭',place);
+    }
+    if(plan.purchase){
+      const amount=plan.purchase.amount;
+      if((Number(res.money)||0)>=amount){
+        res.money=(Number(res.money)||0)-amount;
+        this.#recordTx('purchase',res.id,'town',amount,`购买${plan.purchase.item}`,place);
+        this.#recordEvent('spend',`${res.name} 在${placeName(this.world,place)}花 ${amount} 纯纯币买了「${plan.purchase.item}」。`,{actorIds:[res.id]});
+        this.#addMemory(res,`我花了${amount}纯纯币买了${plan.purchase.item}。`,'life',2);
+      }else{
+        this.#addMemory(res,`我想买${plan.purchase.item}，但钱包里不够${amount}纯纯币，只好算了。`,'life',2);
+      }
+    }
+    if(plan.gift){
+      const targetId=plan.gift.to;
+      const amount=plan.gift.amount;
+      const targetResident=this.#resident(targetId);
+      const targetName=targetResident?.name||'别人';
+      if(targetResident&&(Number(res.money)||0)>=amount){
+        res.money=(Number(res.money)||0)-amount;
+        targetResident.money=(Number(targetResident.money)||0)+amount;
+        this.#recordTx('gift',res.id,targetId,amount,`赠予${targetName}`,place);
+        this.#recordEvent('gift',`${res.name} 送给 ${targetName} ${amount} 纯纯币。`,{actorIds:[res.id]});
+        this.#addMemory(res,`我送给${targetName}${amount}纯纯币。`,'life',3,[targetId]);
+        this.#addMemory(targetResident,`${res.name}送了我${amount}纯纯币。`,'life',3,[res.id]);
+        const rel=targetResident.relations?.[res.id];
+        if(rel&&rel.label!=='配偶'&&rel.label!=='家人'){
+          rel.affinity=clamp((rel.affinity||0)+2,-100,100);
+          rel.trust=clamp((rel.trust??10)+1,0,100);
+        }
+      }else{
+        this.#addMemory(res,`我想送${targetName}${amount}纯纯币，但钱不够，只好作罢。`,'life',2);
+      }
+    }
+    if(plan.activity==='work'){
+      res.actionPay={minutes:plan.duration,rate:hourlyWage(res.job),job:res.job,at:this.world.clock};
+    }else{
+      res.actionPay=null;
+    }
+  }
+  #settleWorkPay(res){
+    const pay=res.actionPay;
+    res.actionPay=null;
+    if(!pay||!(pay.rate>0)||!(pay.minutes>0))return;
+    let amount=Math.max(0,Math.round(pay.rate*pay.minutes/60));
+    if(!amount)return;
+    // 发工资先还银行欠款，剩下的进现金。
+    const debt=Math.max(0,Number(res.debt)||0);
+    if(debt>0){
+      const repay=Math.min(debt,amount);
+      res.debt=debt-repay;
+      amount-=repay;
+      this.#recordTx('repay',res.id,'bank',repay,`用工资偿还欠款`,res.location);
+    }
+    res.money=(Number(res.money)||0)+amount;
+    this.#recordTx('wage','town',res.id,amount,`${pay.job||'工作'}工资（${pay.minutes}分钟）`,res.location);
+    this.#recordEvent('earn',`${res.name} 工作赚了 ${amount} 纯纯币（${pay.job||'工作'}，${pay.minutes} 分钟）。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我工作了${pay.minutes}分钟，赚了${amount}纯纯币。`,'life',2);
+  }
+  // 每天 06:00 结算一次：扣房租 + 银行利息。现金不足的部分记为银行欠款（余额永不为负）。
+  // 注意：利息必须和房租一样「每天只结算一次」，否则会在每个 tick 重复计息，债务爆炸。
+  #dailyEconomy(){
+    if(this.world.clock%1440<360)return;
+    const day=Math.floor(this.world.clock/1440)+1;
+    for(const res of this.world.residents||[]){
+      if(res.isChild)continue;
+      if(res.lastRentDay===day)continue;
+      res.lastRentDay=day;
+      this.#charge(res,CURRENCY.dailyRent,'rent','每日房租',res.homeId||'home');
+      // 银行：存款生息、欠款计息（每天一次，四舍五入到整数；不足 1 币则忽略）。
+      res.savings=Math.max(0,Number(res.savings)||0);
+      res.debt=Math.max(0,Number(res.debt)||0);
+      if(res.savings>0){
+        const interest=Math.round(res.savings*CURRENCY.savingsRatePerDay);
+        if(interest>0){res.savings+=interest;this.#recordTx('interest','bank',res.id,interest,'存款利息','bank');}
+      }
+      if(res.debt>0){
+        const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
+        if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
+      }
+    }
+  }
+  // 用户只能通过对话给居民建议/提问；居民自己决定怎么回应、是否采纳。
+  async userTalk(residentId,text){
+    const res=this.#resident(residentId);
+    if(!res)throw new Error('这位居民不在镇上');
+    if(res.isChild)throw new Error('孩子还太小，还不会聊天');
+    const message=cleanText(String(text||''),240);
+    if(message.length<1)throw new Error('先写一句想说的话');
+    if(this.busy.has(res.id)||res.chatId||res.status==='thinking'||res.status==='chatting'){
+      throw new Error(`${res.name}现在正在思考或和别人说话，等对方闲下来再聊`);
+    }
+    const api=this.#apiForResident(res);
+    if(!api)throw new AiError('这位居民没有可用的模型 API');
+    const user={id:'player',name:'用户',identity:'镇上的用户'};
+    res.relations.player??={label:'刚认识',affinity:0,trust:10};
+    if(!this.world.playerChats[res.id]){
+      this.world.playerChats[res.id]={started:this.world.clock,at:res.location,messages:[]};
+    }
+    const chat=this.world.playerChats[res.id];
+    chat.at=res.location;
+    chat.messages.push({from:'player',name:'用户',say:message,clock:this.world.clock});
+    const convo={at:res.location,messages:chat.messages};
+    let data=await this.limiter.run(()=>this.chat(api,{
+      system:'',user:'',messages:userConversationMessages(this.world,res,user,convo),temperature:0.75,maxTokens:180
+    }));
+    if(!this.#alive(res))throw new Error('这位居民已经离开');
+    let reply=cleanText(data?.say,240);
+    // 兜底：如果居民明显答非所问，用更严格的提示词再问一次。
+    if(reply&&this.#offTopicReply(message,reply)){
+      const strict=userConversationMessages(this.world,res,user,convo);
+      strict[0].content='你刚才答非所问了。'+strict[0].content+' 用户问的是：「'+message+'」。请直接回答这句话，禁止说无关的旧邀约或别的话题。';
+      data=await this.limiter.run(()=>this.chat(api,{system:'',user:'',messages:strict,temperature:0.3,maxTokens:160}));
+      if(this.#alive(res)&&cleanText(data?.say,240))reply=cleanText(data.say,240);
+    }
+    if(!reply)throw new AiError('模型没有给出可用的回应');
+    chat.messages.push({from:res.id,name:res.name,say:reply,clock:this.world.clock});
+    if(chat.messages.length>60)chat.messages.splice(0,chat.messages.length-60);
+    chat.updatedAt=Date.now();
+    res.playerTalks=(res.playerTalks||0)+1;
+    // 只记录为“建议”，不改变居民的行动、钱包或目标；居民下一次思考会自己决定是否采纳。
+    res.userSuggestion={text:message,from:'用户',clock:this.world.clock};
+    this.#addMemory(res,`用户对我说：「${message}」`,'talk',3,['player']);
+    if(res.status==='idle')res.nextThinkAt=Math.max(res.nextThinkAt??0,this.world.clock+8);
+    if(chat.messages.length<=2)this.#recordEvent('player',`用户和 ${res.name} 聊了起来。`,{actorIds:[res.id]});
+    this.#touch();
+    return {ok:true,reply,messages:chat.messages.slice(-24),at:res.location};
+  }
+  // 判断居民回复是否明显没接住用户的话（用户问工作，居民却在约拍夜景）。
+  #offTopicReply(question,reply){
+    const strip=s=>String(s||'').replace(/[\s，。！？、,.!?~～…""''“”‘’：:；;（）()\[\]]/g,'');
+    const q=strip(question);
+    if(q.length<=3)return false; // 短句（你好/在吗/hello）不判定
+    const stop=new Set(['你','您','我','他','她','它','这','那','吗','嘛','呢','吧','啊','呀','哦','么','在','有','是','和','跟','与','要','想','不','去','会','来','看','说','问','什','么','怎','可','以','能','没','好','不','太','很','就','都','还','也','的','了','个','一','些','点','先','请','让','帮','把','给','再','又','然','后','着','过','被','从','向','对','为','到','住','里','上','下','中']);
+    const content=[...q].filter(c=>!stop.has(c));
+    if(!content.length)return false;
+    const r=strip(reply);
+    return !content.some(c=>r.includes(c));
+  }
+  #maybeReflect(){
+    const day=Math.floor(this.world.clock/1440)+1;
+    const minute=this.world.clock%1440;
+    if(minute<22.5*60)return;
+    for(const res of [...this.world.residents]){
+      if(res.isChild)continue;
+      if(res.lastDiaryDay===day)continue;
+      if(this.busy.has(res.id)||res.chatId||res.moving||res.status==='thinking'||res.status==='chatting'||res.status==='moving')continue;
+      if(res.activity==='sleep')continue;
+      this.#reflect(res,day);
+    }
+  }
+  async #reflect(res,day){
+    if(this.busy.has(res.id)||!this.#alive(res))return;
+    this.busy.add(res.id);
+    try{
+      const api=this.#apiForResident(res);
+      if(!api)throw new AiError('该居民没有可用的模型 API');
+      const after=res.lastReflectionAt||0;
+      let memories=res.memories.filter(m=>m.clock>=after).slice(-18);
+      if(memories.length<3)memories=res.memories.slice(-12);
+      const data=await this.limiter.run(()=>this.chat(api,{
+        system:'',user:'',messages:reflectionMessages(this.world,res,memories),temperature:0.85,maxTokens:360
+      }));
+      if(!this.#alive(res))return;
+      const diary=cleanText(data?.diary,360);
+      if(diary){
+        res.diary??=[];
+        res.diary.push({id:this.world.diarySeq++,day,clock:this.world.clock,text:diary});
+        if(res.diary.length>MAX_DIARY)res.diary.splice(0,res.diary.length-MAX_DIARY);
+        this.#addMemory(res,diary,'diary',8);
+        this.#recordEvent('diary',`${res.name} 写下了今天的日记。`,{actorIds:[res.id]});
+      }
+      if(data?.newInterest&&this.#addInterest(res,data.newInterest))this.#recordEvent('growth',`${res.name} 最近对「${cleanText(data.newInterest,12)}」产生了兴趣。`,{actorIds:[res.id]});
+      if(data?.growth&&this.#addGrowth(res,data.growth))this.#recordEvent('growth',`${res.name} 似乎有了一点变化：${cleanText(data.growth,60)}`,{actorIds:[res.id]});
+      res.lastDiaryDay=day;
+      res.lastReflectionAt=this.world.clock;
+    }catch(error){
+      if(this.#alive(res))res.lastDiaryDay=day; // do not repeatedly pay for a failed diary tonight
+      if(this.#alive(res)&&!this.world.lastError){
+        this.lastError={at:this.world.clock,message:'日记生成失败：'+cleanError(error),resident:res.name};
+        this.world.lastError={...this.lastError};
+      }
+    }finally{
+      this.busy.delete(res.id);
+      this.#touch();
+    }
+  }
+}
+
+export {SIM_MINUTES_PER_SECOND,MAX_TOTAL_RESIDENTS};

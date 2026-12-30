@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纯纯镇 · AI 居民生活实验</title>
+<link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body class="booting">
+<div id="bootScreen" class="bootScreen">
+  <img src="/assets/logo.svg" alt="" class="bootLogo">
+  <h1>纯纯镇</h1>
+  <p>正在打开镇子…</p>
+</div>
+
+<section id="authScreen" class="authScreen" hidden>
+  <div class="authBackdrop"><img src="/assets/map.svg" alt=""></div>
+  <div class="authShade"></div>
+  <div class="authCard">
+    <div class="authBrand">
+      <img src="/assets/logo.svg" alt="" class="authLogo">
+      <div>
+        <p class="eyebrow">AI RESIDENT LIFE LAB</p>
+        <h1>纯纯镇</h1>
+        <p class="tagline">AI 居民，一座会记住彼此的小镇。</p>
+      </div>
+    </div>
+    <div id="authTabs" class="authTabs">
+      <button type="button" data-auth="login" class="on">登录</button>
+      <button type="button" data-auth="register">注册</button>
+    </div>
+    <form id="authForm" autocomplete="off">
+      <p id="authLead" class="authLead"></p>
+      <label><span>用户名</span><input name="username" required maxlength="20" autocomplete="username" placeholder="2-20 位中文、字母、数字或下划线"></label>
+      <label id="displayNameField"><span>昵称</span><input name="displayName" maxlength="20" autocomplete="nickname" placeholder="大家怎么称呼你"></label>
+      <label><span>密码</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" placeholder="至少 8 位"></label>
+      <p id="authError" class="formError" role="alert"></p>
+      <button type="submit" id="authSubmit" class="primary wide">登录</button>
+    </form>
+    <p id="authNote" class="authNote"></p>
+  </div>
+</section>
+
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brandLogo" src="/assets/logo.svg" alt="">
+      <div class="brandText">
+        <div class="brandTitle"><h1>纯纯镇</h1><span class="brandTag">AI 居民生活实验</span></div>
+        <p>搬进来，过日子，记住彼此。</p>
+      </div>
+    </div>
+    <div class="clockBox" aria-live="off">
+      <span class="dayChip" id="dayLabel">第 1 天</span>
+      <span class="timeChip" id="timeLabel">08:00</span>
+      <span class="liveChip" id="liveChip"><i></i><span id="liveText">运行中</span></span>
+    </div>
+    <div class="topActions">
+      <button id="assistantBtn" class="pill assistantEntry" title="用大白话让 AI 助手帮你办事"><span data-ui-icon="sparkle" data-ui-icon-size="14"></span> AI 助手</button>
+      <button id="chatBtn" class="pill" title="和镇民对话"><span data-ui-icon="chat" data-ui-icon-size="14"></span> 对话</button>
+      <button id="feedbackBtn" class="pill" title="给纯纯镇提建议或报告问题">反馈</button>
+      <button id="apiBtn" class="pill">模型 API</button>
+      <button id="accountBtn" class="pill">账号</button>
+      <button id="logoutBtn" class="ghost">退出</button>
+    </div>
+  </header>
+
+  <div id="runBanner" class="runBanner" hidden></div>
+
+  <main class="layout">
+    <section class="townPanel">
+      <div class="townHead">
+        <div>
+          <h2>纯纯镇</h2>
+          <p id="townSub">今日的居民们正在各自生活。</p>
+        </div>
+        <div class="townBadge" id="townBadge">6 位居民</div>
+      </div>
+      <div class="mapFrame" id="mapFrame">
+        <div class="mapTools" role="group" aria-label="地图缩放与全屏">
+          <button type="button" id="mapZoomOut" title="缩小地图"><span data-ui-icon="minus"></span></button>
+          <button type="button" id="mapZoomReset" title="重置缩放">100%</button>
+          <button type="button" id="mapZoomIn" title="放大地图"><span data-ui-icon="plus"></span></button>
+          <button type="button" id="mapFull" title="全屏地图"><span data-ui-icon="fullscreen"></span> 全屏</button>
+          <button type="button" id="mapSideToggle" title="切换为地图 + 侧栏并排"><span data-ui-icon="sidebar"></span> 侧栏</button>
+        </div>
+        <div class="mapViewport" id="mapViewport">
+          <div class="mapStage" id="mapStage">
+            <img class="mapImage" src="/assets/map.svg" alt="纯纯镇像素地图" draggable="false">
+            <div class="buildingHitLayer" id="buildingHitLayer"></div>
+            <div class="buildingLayer" id="buildingLayer"></div>
+            <div class="nightOverlay" id="night"></div>
+            <img class="townFxImage townFxDay" src="/assets/town-fx.svg" alt="" aria-hidden="true" draggable="false">
+            <img class="townFxImage townFxNight" src="/assets/town-night-fx.svg" alt="" aria-hidden="true" draggable="false">
+            <div class="placeLayer" id="placeLayer"></div>
+            <div class="actorLayer" id="actorLayer"></div>
+            <div class="ambientLayer" id="ambientLayer" aria-hidden="true"></div>
+            <div class="mapIndoorNote" id="mapIndoorNote" hidden></div>
+            <div class="mapEmpty" id="mapEmpty" hidden>
+              <div class="emptyHouse" data-ui-icon="house"></div>
+              <h3 id="mapEmptyTitle">镇子还很安静</h3>
+              <p id="mapEmptyText"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mapFoot">
+        <div class="mapHint" id="mapHint">点击建筑进入平面图 · 点击户外居民查看档案 · 点击户外地点筛选</div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="sideTabs" role="tablist">
+        <button type="button" data-tab="feed" class="on">小镇动态</button>
+        <button type="button" data-tab="residents">角色 <span id="residentTabCount">0</span></button>
+        <button type="button" data-tab="network">关系图</button>
+        <button type="button" data-tab="talks">对话</button>
+        <button type="button" data-tab="economy">经济</button>
+      </div>
+      <div class="sideSearch" id="sideSearchBox" hidden>
+        <input id="residentSearch" type="search" placeholder="搜索角色名、身份或地点" aria-label="搜索角色">
+      </div>
+      <div class="locationFilter" id="locationFilter" hidden></div>
+
+      <div id="feedPane" class="pane">
+        <div class="paneHead"><div>镇上的日常</div><span class="soft">实时</span></div>
+        <div id="feedFilters" class="filterChips" role="group" aria-label="筛选动态"></div>
+        <div id="feedList" class="feedList"></div>
+      </div>
+      <div id="residentsPane" class="pane" hidden>
+        <div class="paneHead">
+          <div><b id="residentCount">0</b> 位角色 <span id="myCount" class="soft"></span></div>
+          <button id="addResident" class="small primary"><span data-ui-icon="plus"></span> 创建角色</button>
+        </div>
+          <div id="residentList" class="residentList"></div>
+      </div>
+      <div id="networkPane" class="pane" hidden>
+        <div class="paneHead"><div>关系网络</div><span class="soft">有向关系</span></div>
+        <div id="networkGraph" class="networkGraph"></div>
+        <p class="networkNote">点击居民聚焦 TA 的有向关系，在下方详情里可打开档案；箭头表示 A 对 B 的感觉，线条越粗关系越亲近。</p>
+      </div>
+      <div id="talksPane" class="pane" hidden>
+        <div class="paneHead"><div>最近对话</div><span class="soft" id="talkCount"></span></div>
+        <div id="talkFilters" class="filterChips" role="group" aria-label="筛选对话"></div>
+        <div id="talkList" class="talkList"></div>
+      </div>
+      <div id="economyPane" class="pane economyPane" hidden>
+        <div class="paneHead"><div>纯纯镇经济</div><span class="soft">实时</span></div>
+        <div id="economyBody" class="econBody"></div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<dialog id="residentDialog" class="modal wide">
+  <div class="modalHead"><h2 id="rdName">居民</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+  <div id="rdBody" class="residentBody"></div>
+</dialog>
+
+<dialog id="editorDialog" class="modal wide editorModal">
+  <form id="editorForm" autocomplete="off">
+    <div class="modalHead"><h2 id="editorTitle">创建居民</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+    <div class="editorScroll">
+      <div class="aiCreate" id="aiCreate">
+        <div class="aiCreateIntro">
+          <span class="aiCreateKicker"><span data-ui-icon="sparkle"></span> 一句话创建</span>
+          <p class="soft">用一句话描述你想创建的居民，AI 先生成草稿；你可以直接创建，也可以再改改。</p>
+        </div>
+        <label class="aiCreateLabel"><span>描述你想创建的居民（身份/性格/目标/故事都可以）</span><textarea id="createIdea" maxlength="400" rows="3" placeholder="例如：一个爱钓鱼的退休船长，嘴硬心软，总在码头等日落，想约镇上的人一起出海。"></textarea></label>
+        <div class="aiCreateActions">
+          <button type="button" class="primary" id="createGenerate">AI 生成</button>
+          <span class="soft">AI 只负责起草，不会直接创建居民。</span>
+        </div>
+        <p id="createError" class="formError" role="alert"></p>
+        <div id="createPreview" class="createPreview" hidden></div>
+      </div>
+      <details id="manualDetails" class="manualDetails">
+        <summary>手动填写（高级）<span class="manualHint">点开可手动填写名字、性格和外观</span></summary>
+        <div class="editorGrid">
+          <div class="appearanceCol">
+            <div class="avatarStage"><div id="avatarPreview" class="avatarPreview"></div><span class="avatarCaption">实时预览</span></div>
+            <div id="appearanceControls" class="appearanceControls"></div>
+          </div>
+          <div class="formCol">
+            <div class="formRow two">
+              <label><span>名字 *</span><input name="name" required maxlength="12" placeholder="如 阿澈"></label>
+              <label><span>年龄</span><input name="age" type="number" min="16" max="99" placeholder="27"></label>
+            </div>
+            <div class="formRow two">
+              <label><span>职业 *</span><input name="job" required maxlength="24" placeholder="如 咖啡师"></label>
+              <label><span>身份 / 简介 *</span><input name="identity" required maxlength="24" placeholder="如 咖啡店店员"></label>
+            </div>
+            <label><span>性格 *</span><textarea name="personality" required maxlength="180" placeholder="慢热、观察力强，嘴上淡淡的，心里很在意别人有没有注意到自己。"></textarea></label>
+            <div class="formRow two">
+              <label><span>兴趣（逗号分隔）</span><input name="interests" maxlength="160" placeholder="速写, 夜跑, 黑咖啡"></label>
+              <label><span>近期目标 *</span><input name="goal" required maxlength="140" placeholder="在镇上办一次小型画展"></label>
+            </div>
+            <label><span>说话风格</span><input name="speaking" maxlength="90" placeholder="句子偏短，偶尔冷幽默，不习惯直接说想念。"></label>
+            <label><span>不愿轻易告诉别人的心事</span><textarea name="secret" maxlength="180" placeholder="只有本人可见。"></textarea></label>
+          </div>
+        </div>
+      </details>
+      <p id="editorHint" class="editorHint" hidden></p>
+      <p id="editorError" class="formError" role="alert"></p>
+      <div class="formActions">
+        <button type="button" class="ghost" data-close>取消</button>
+        <button type="submit" class="primary" id="editorManualSubmit">保存居民</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="apiDialog" class="modal">
+  <form id="apiForm" autocomplete="off">
+    <div class="modalHead"><h2 id="apiTitle">我的模型 API</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+    <div id="apiScopeNote" class="apiNote"></div>
+    <label id="apiEnableRow" class="check"><input type="checkbox" name="enabled"> 使用我自己的 API（关闭则使用默认模型）</label>
+    <div class="presetRow">
+      <button type="button" class="preset" data-preset="ollama">Ollama 本地</button>
+      <button type="button" class="preset" data-preset="deepseek">DeepSeek</button>
+      <button type="button" class="preset" data-preset="openai">OpenAI</button>
+      <button type="button" class="preset" data-preset="custom">自定义</button>
+    </div>
+    <label><span>Base URL</span><input name="baseUrl" maxlength="300" placeholder="http://127.0.0.1:11434/v1"></label>
+    <label><span>模型名</span><input name="model" maxlength="120" placeholder="qwen3:8b"></label>
+    <label><span>API Key</span><input name="apiKey" type="password" maxlength="500" placeholder="Ollama 可留空；其他服务填你的 Key"></label>
+    <label class="check"><input type="checkbox" name="clearKey"> 清除已保存的 API Key</label>
+    <label class="check" id="apiOllamaRow"><input type="checkbox" name="ollamaNative"> Ollama 原生模式（关闭思考链，qwen3 推荐）</label>
+    <p id="apiKeyHint" class="soft"></p>
+    <details class="guide">
+      <summary>Ollama 快速安装（Windows）</summary>
+      <ol>
+        <li>到 <code>ollama.com/download</code> 下载 Windows 安装包并安装。</li>
+        <li>打开 PowerShell，运行 <code>ollama pull qwen3:8b</code>。8GB 显存建议 7B/8B Q4，不建议 32B。</li>
+        <li>确认服务已启动：<code>ollama list</code>，并访问 <code>http://127.0.0.1:11434/api/tags</code>。</li>
+        <li>回到这里：Base URL 填 <code>http://127.0.0.1:11434/v1</code>，模型名填 <code>qwen3:8b</code>，Key 留空，测试并保存。</li>
+      </ol>
+      <p>需要更详细的步骤？<a href="/OLLAMA.md" target="_blank" rel="noopener">打开 Ollama 完整教程</a></p>
+    </details>
+    <p id="apiError" class="formError" role="alert"></p>
+    <p id="apiStatus" class="apiStatus" role="status"></p>
+    <div class="formActions">
+      <button type="button" id="apiTest" class="ghost">测试连接</button>
+      <button type="submit" class="primary">保存配置</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="feedbackDialog" class="modal">
+  <form id="feedbackForm" autocomplete="off">
+    <div class="modalHead"><h2>反馈</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+    <div class="feedbackBody">
+      <p class="feedbackLead">对纯纯镇有什么想法、遇到的问题或建议？写下来，反馈会保存在服务器本机，供项目维护者查看。</p>
+      <label><span>反馈内容 *</span><textarea name="text" required maxlength="2000" rows="5" placeholder="比如：哪个页面用起来不顺手、希望增加什么功能、角色对话哪里怪怪的……"></textarea></label>
+      <div class="formRow two">
+        <label><span>分类（可选）</span><select name="category">
+          <option value="">选择分类</option>
+          <option value="建议">建议</option>
+          <option value="问题">问题</option>
+          <option value="Bug">Bug</option>
+          <option value="内容">内容</option>
+          <option value="其他">其他</option>
+        </select></label>
+        <label><span>联系方式（可选）</span><input name="contact" maxlength="120" placeholder="邮箱、QQ 或你希望收到回复的方式"></label>
+      </div>
+      <p id="feedbackError" class="formError" role="alert"></p>
+      <div class="formActions">
+        <button type="button" class="ghost" data-close>取消</button>
+        <button type="submit" class="primary">提交反馈</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="assistantDialog" class="modal assistantModal">
+  <div class="modalHead"><h2><span data-ui-icon="sparkle"></span> AI 助手</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+  <p class="assistantHint">用大白话说你想做什么，比如：创建一个爱钓鱼的退休船长、和纯纯聊天</p>
+  <div id="assistantLog" class="assistantLog" role="log" aria-live="polite"></div>
+  <form id="assistantForm" class="assistantForm" autocomplete="off">
+    <input id="assistantInput" name="text" type="text" maxlength="400" placeholder="用大白话说你想做什么…" autocomplete="off">
+    <button type="submit" id="assistantSend" class="primary">发送</button>
+  </form>
+  <p id="assistantError" class="formError" role="alert"></p>
+</dialog>
+
+<dialog id="accountDialog" class="modal small">
+  <form id="accountForm" autocomplete="off">
+    <div class="modalHead"><h2>账号</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+    <div id="accountInfo" class="accountInfo"></div>
+    <label><span>当前密码</span><input name="current" type="password" required autocomplete="current-password"></label>
+    <label><span>新密码</span><input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="至少 8 位"></label>
+    <p id="accountError" class="formError" role="alert"></p>
+    <div class="formActions"><button type="button" id="logoutAll" class="ghost">退出所有设备</button><button type="submit" class="primary">修改密码</button></div>
+  </form>
+</dialog>
+
+<dialog id="interiorDialog" class="modal xwide interiorModal">
+  <div class="modalHead">
+    <div><h2 id="interiorTitle">建筑平面图</h2><p id="interiorSub" class="interiorSub"></p><p id="interiorStaff" class="interiorStaff"></p></div>
+    <button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button>
+  </div>
+  <div class="interiorTabs" id="interiorFloorTabs" role="tablist"></div>
+  <div id="interiorBody" class="interiorBody"></div>
+</dialog>
+
+<dialog id="chatDialog" class="modal xwide">
+  <div class="modalHead"><h2>和镇民对话</h2><button type="button" class="x" data-close aria-label="关闭"><span data-ui-icon="close"></span></button></div>
+  <div id="chatBody" class="chatBody"></div>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,221 @@
+// 纯纯镇地图坐标、地点与步行路线。服务端和地图绘制脚本共用。
+// 2400×1600（3:2）：由 1800×1200 整体等比放大 4/3，相对位置保持不变；仅把挤得最近的
+// 街角咖啡向下挪了 40px（在 ±40px 的局部摊开范围内），让公寓/咖啡馆的站位不再重叠。
+export const MAP={width:2400,height:1600,tile:16};
+
+export const LOCATIONS=[
+  {id:'home',name:'纯纯公寓',short:'公寓',kind:'home',x:440,y:570,
+    desc:'几位居民合租的老公寓，有暖黄的窗、共享厨房和一张总是堆着零食的茶几。',tags:['休息','做饭','发呆','室友']},
+  {id:'cafe',name:'街角咖啡',short:'咖啡',kind:'food',x:420,y:690,
+    desc:'转角的小咖啡馆，常有刚出炉的肉桂卷和压低声音的八卦。',tags:['咖啡','甜点','聊天','看人']},
+  {id:'bookstore',name:'纸页书店',short:'书店',kind:'culture',x:1030,y:570,
+    desc:'木门吱呀作响的旧书店，二楼靠窗的位置能看到整条主街。',tags:['阅读','安静','旧书','画画']},
+  {id:'plaza',name:'喷泉广场',short:'广场',kind:'social',x:1250,y:930,
+    desc:'小镇正中的石砌广场，喷泉边总有鸽子和路过的人。',tags:['散步','偶遇','广场活动','发呆']},
+  {id:'gym',name:'铁树健身房',short:'健身房',kind:'fitness',x:1780,y:570,
+    desc:'器材不算新但很干净的小健身房，墙上贴着褪色的海报。',tags:['运动','流汗','活力','淋浴']},
+  {id:'store',name:'叮当便利店',short:'便利店',kind:'shop',x:1970,y:650,
+    desc:'亮着灯的小便利店，关东煮、冰棍和夜宵都能在这里找到。',tags:['买东西','夜宵','零食','日用品']},
+  {id:'park',name:'河畔公园',short:'公园',kind:'outdoor',x:460,y:1240,
+    desc:'沿着河岸的草地和长椅，风里有青草与水汽的味道。',tags:['散步','看河','野餐','喂猫']},
+  {id:'dock',name:'星光码头',short:'码头',kind:'outdoor',x:1740,y:1240,
+    desc:'伸进河面的旧木码头，晚上能看见很亮的星星，偶尔有人在这儿弹吉他。',tags:['看星星','吹风','独处','弹琴']}
+];
+
+export const LOCATION_BY_ID=Object.fromEntries(LOCATIONS.map(l=>[l.id,l]));
+
+// 可建设地块：开局时一部分已经建成公共设施，其余留给镇民自由扩建。
+export const PLOTS=[
+  {id:'plot-nw',name:'北坡空地',short:'北坡',x:144,y:340,hub:'home',desc:'公寓北侧的一块向阳坡地，适合盖一间安静的小屋。'},
+  {id:'plot-n',name:'北侧空地',short:'北侧',x:1520,y:224,hub:'rightTop',desc:'主街北面、能看到整条街的高地。'},
+  {id:'plot-ne',name:'东北空地',short:'东北',x:2180,y:164,hub:'gym',desc:'健身房东边的大片草地，采光很好。'},
+  {id:'plot-e',name:'东侧空地',short:'东侧',x:2250,y:620,hub:'store',desc:'便利店东侧的临街空地，来往的人很多。'},
+  {id:'plot-w',name:'西侧空地',short:'西侧',x:144,y:1040,hub:'leftBottom',desc:'咖啡馆和河畔公园之间的空地，很安静。'},
+  {id:'plot-w2',name:'西北空地',short:'西北',x:136,y:720,hub:'cafe',desc:'公寓与咖啡馆之间的小空地。'},
+  {id:'plot-sw',name:'南岸空地',short:'南岸',x:860,y:1300,hub:'leftBottom',desc:'公园东边、河岸旁的一块平地。'},
+  {id:'plot-se',name:'东南空地',short:'东南',x:2170,y:1280,hub:'dock',desc:'码头东侧的临河空地，傍晚风景很好。'}
+];
+
+// 地图路牌文字 / 木质招牌的视觉中心（2400×1600 地图坐标，供 UI 叠可点击热区；与 map.svg 对齐）。
+// 与旧 1800×1200 值的关系：整体 ×4/3；cafe 额外 +40y（局部摊开）。
+export const PLACE_LABEL={
+  home:[440,406.8],
+  bookstore:[1030,308],
+  gym:[1780,142],
+  cafe:[428,878],
+  store:[1970,828],
+  plaza:[1054,980],
+  park:[280,1192.8],
+  dock:[1548,1218]
+};
+
+// 大地图基础建筑命中区（map.svg 里对应 group 的包围盒，2400×1600 坐标）。
+// 与旧值的关系：整体 ×4/3；cafe 额外 +40y（局部摊开）。
+export const BASE_BUILDING_HITBOXES={
+  home:{x:184,y:52,w:516,h:492,label:'纯纯公寓'},
+  bookstore:{x:840,y:80,w:382,h:466,label:'纸页书店'},
+  gym:{x:1546,y:106,w:474,h:442,label:'铁树健身房'},
+  cafe:{x:164,y:694,w:514,h:366,label:'街角咖啡'},
+  store:{x:1744,y:654,w:456,h:366,label:'叮当便利店'}
+};
+
+export const BUILDING_TYPES=[
+  {id:'house',name:'住宅',short:'小屋',desc:'一栋属于自己的小屋，屋主可以住在这里。'},
+  {id:'clinic',name:'诊所',short:'诊所',desc:'给镇民看病、处理小伤口的社区诊所。'},
+  {id:'school',name:'学校',short:'学堂',desc:'孩子们读书、镇民们办讲座的地方。'},
+  {id:'townhall',name:'镇公所',short:'镇公所',desc:'镇民议事、办活动和处理公共事务的地方。'},
+  {id:'library',name:'图书馆',short:'图书馆',desc:'收藏旧书、报纸和镇民手稿的公共图书馆。'},
+  {id:'cafe',name:'咖啡馆',short:'咖啡',desc:'可以喝咖啡、吃甜点、和朋友坐一下午。'},
+  {id:'store',name:'商店',short:'商店',desc:'卖日用品、零食和手作的小店。'},
+  {id:'workshop',name:'工坊',short:'工坊',desc:'修理东西、做木工和手工的工作室。'},
+  {id:'studio',name:'工作室',short:'工作室',desc:'画画、写作、录音或做设计的创作空间。'},
+  {id:'garden',name:'花园',short:'花园',desc:'种花、种菜、晒太阳的社区花园。'}
+];
+
+// 开局公共设施：基础地图上的 8 个地点之外，再补上诊所、学堂和镇公所。
+export const INITIAL_BUILDINGS=[
+  {id:'plot-n',plotId:'plot-n',kind:'school',name:'纯纯学堂',short:'学堂',built:true,ownerId:null},
+  {id:'plot-w2',plotId:'plot-w2',kind:'townhall',name:'镇公所',short:'镇公所',built:true,ownerId:null},
+  {id:'plot-e',plotId:'plot-e',kind:'clinic',name:'青禾诊所',short:'诊所',built:true,ownerId:null}
+];
+
+export const plotById=id=>PLOTS.find(p=>p.id===id)||null;
+export const buildingTypeById=id=>BUILDING_TYPES.find(t=>t.id===id)||null;
+export function buildingAt(world,plotId){return (world?.buildings||[]).find(b=>b.plotId===plotId)||null}
+export function freePlots(world){
+  const used=new Set((world?.buildings||[]).map(b=>b.plotId));
+  return PLOTS.filter(p=>!used.has(p.id));
+}
+// 基础地点 + 地块/已建成建筑，一起组成世界当前可去的地方。
+export function allLocations(world){
+  const buildings=world?.buildings||[];
+  const extra=PLOTS.map(plot=>{
+    const b=buildings.find(x=>x.plotId===plot.id);
+    if(b){
+      const type=buildingTypeById(b.kind);
+      return {
+        id:plot.id,name:b.name,short:b.short||type?.short||b.name,kind:b.kind||type?.id||'building',
+        x:plot.x,y:plot.y,desc:b.desc||type?.desc||plot.desc,tags:b.built?['可进入','建筑']:['施工中'],
+        plotId:plot.id,built:!!b.built,homeFor:b.homeFor||null,ownerId:b.ownerId||null
+      };
+    }
+    return {
+      id:plot.id,name:plot.name,short:plot.short,kind:'plot',x:plot.x,y:plot.y,
+      desc:plot.desc,tags:['空地','待建'],plotId:plot.id,built:false,homeFor:null,ownerId:null
+    };
+  });
+  return [...LOCATIONS,...extra];
+}
+export function locationById(world,id){return allLocations(world).find(l=>l.id===id)||null}
+
+// 步行节点：每个地点也是一个节点，另外加几个路口。
+export const NAV_NODES=[
+  {id:'home',x:440,y:570},
+  {id:'bookstore',x:1030,y:570},
+  {id:'gym',x:1780,y:570},
+  {id:'cafe',x:420,y:690},
+  {id:'store',x:1970,y:650},
+  {id:'plaza',x:1250,y:930},
+  {id:'park',x:460,y:1240},
+  {id:'dock',x:1740,y:1240},
+  {id:'leftTop',x:720,y:570},
+  {id:'centerTop',x:1250,y:570},
+  {id:'rightTop',x:1640,y:570},
+  {id:'leftBottom',x:720,y:1120},
+  {id:'centerBottom',x:1250,y:1120},
+  {id:'rightBottom',x:1640,y:1120},
+  {id:'plazaBottom',x:1250,y:1040},
+  {id:'bridge',x:1250,y:1470}
+];
+
+// 无向边。地图上的土路就是按这些边画的。
+export const NAV_EDGES=[
+  ['home','leftTop'],['leftTop','bookstore'],['bookstore','centerTop'],['centerTop','rightTop'],['rightTop','gym'],
+  ['leftTop','leftBottom'],['centerTop','plaza'],['plaza','plazaBottom'],['plazaBottom','centerBottom'],
+  ['rightTop','rightBottom'],['leftBottom','centerBottom'],['centerBottom','rightBottom'],
+  ['leftTop','cafe'],['rightTop','store'],['leftBottom','park'],['rightBottom','dock'],
+  ['centerBottom','bridge']
+];
+
+export function graph(){
+  const adj=new Map(NAV_NODES.map(n=>[n.id,[]]));
+  for(const [a,b] of NAV_EDGES){
+    const A=NAV_NODES.find(n=>n.id===a),B=NAV_NODES.find(n=>n.id===b);
+    if(!A||!B)throw Error('bad nav edge '+a+' '+b);
+    const d=Math.hypot(A.x-B.x,A.y-B.y);
+    adj.get(a).push({to:b,d});
+    adj.get(b).push({to:a,d});
+  }
+  return adj;
+}
+
+const adj=graph();
+
+// 最短路（节点 id 列表）。
+export function route(from,to){
+  if(from===to)return [from];
+  const dist=new Map(),prev=new Map(),seen=new Set();
+  dist.set(from,0);
+  while(true){
+    let cur=null,best=Infinity;
+    for(const [id,d] of dist)if(!seen.has(id)&&d<best){best=d;cur=id}
+    if(cur==null)break;
+    if(cur===to)break;
+    seen.add(cur);
+    for(const e of adj.get(cur)||[]){
+      const nd=best+e.d;
+      if(nd<(dist.get(e.to)??Infinity)){dist.set(e.to,nd);prev.set(e.to,cur)}
+    }
+  }
+  if(!dist.has(to))return [from];
+  const out=[to];
+  while(out[0]!==from){const p=prev.get(out[0]);if(!p)return [from];out.unshift(p)}
+  return out;
+}
+
+export function routePoints(from,to){
+  return route(from,to).map(id=>{
+    const n=NAV_NODES.find(n=>n.id===id);
+    return [n.x,n.y];
+  });
+}
+
+// 带动态地块/建筑的最短路：每块地通过一个已有路口接入路网。
+function routeWithNodes(world,from,to){
+  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y}))];
+  const edges=[...NAV_EDGES,...PLOTS.map(p=>[p.id,p.hub])];
+  const adj=new Map(nodes.map(n=>[n.id,[]]));
+  for(const [a,b] of edges){
+    const A=nodes.find(n=>n.id===a),B=nodes.find(n=>n.id===b);
+    if(!A||!B)continue;
+    const d=Math.hypot(A.x-B.x,A.y-B.y);
+    adj.get(a).push({to:b,d});
+    adj.get(b).push({to:a,d});
+  }
+  if(from===to)return [from];
+  const dist=new Map(),prev=new Map(),seen=new Set();
+  dist.set(from,0);
+  while(true){
+    let cur=null,best=Infinity;
+    for(const [id,d] of dist)if(!seen.has(id)&&d<best){best=d;cur=id}
+    if(cur==null)break;
+    if(cur===to)break;
+    seen.add(cur);
+    for(const e of adj.get(cur)||[]){
+      const nd=best+e.d;
+      if(nd<(dist.get(e.to)??Infinity)){dist.set(e.to,nd);prev.set(e.to,cur)}
+    }
+  }
+  if(!dist.has(to))return [from];
+  const out=[to];
+  while(out[0]!==from){const p=prev.get(out[0]);if(!p)return [from];out.unshift(p)}
+  return out;
+}
+
+export function routePointsIn(world,from,to){
+  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y}))];
+  return routeWithNodes(world,from,to).map(id=>{
+    const n=nodes.find(n=>n.id===id);
+    return n?[n.x,n.y]:[0,0];
+  });
+}
