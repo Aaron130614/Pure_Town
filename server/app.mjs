@@ -14,7 +14,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='8.1.0';
+export const APP_VERSION='8.2.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -97,6 +97,10 @@ function candidateApi(store,existing,body){
 function stateResident(r,user,owners,companies=[]){
   const owned=r.ownerId===user.id;
   const company=companies.find(c=>c.ownerId===r.id&&c.status==='active')||null;
+  const holdings=companies.filter(c=>c.status==='active'&&(c.investors||[]).some(inv=>inv.id===r.id)).map(c=>{
+    const inv=(c.investors||[]).find(x=>x.id===r.id);
+    return {companyId:c.id,companyName:c.name,stake:Number(inv?.stake)||0,amount:Number(inv?.amount)||0};
+  });
   return {
     id:r.id,ownerId:r.ownerId,ownerName:owners.get(r.ownerId)||'纯纯镇',
     owned,canEdit:owned,
@@ -118,8 +122,10 @@ function stateResident(r,user,owners,companies=[]){
       id:company.id,name:company.name,type:company.type,product:company.product,price:company.price,
       reputation:company.reputation,level:company.level,locationId:company.locationId,
       branches:company.branches||[],
+      investors:(company.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
       totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0
     }:null,
+    holdings,
     companyAmbition:r.companyAmbition||'',
     mainline:r.core||null,
     jobChanges:r.jobChanges||0,
@@ -137,6 +143,7 @@ function companyView(world){
     locationId:c.locationId||'home',locationName:placeLabel(c.locationId||'home'),
     reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,
     branches:(c.branches||[]).map(id=>({id,name:placeLabel(id)})),
+    investors:(c.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
     foundedClock:c.foundedClock||0
   }));
 }

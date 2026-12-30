@@ -41,6 +41,14 @@ export const COMPANY_REFERENCE_GUIDE = COMPANY_TYPES.map(c=>`${c.type} ${c.price
 export const MAX_COMPANY_BRANCHES = 3;
 export const COMPANY_BRANCH_LOCATIONS = Object.freeze(['cafe','bookstore','gym','store']);
 
+// 入股：1 纯纯币 = 0.5% 股份；外部股东合计最多持有 50%。
+export const COMPANY_SHARE = Object.freeze({
+  stakePerCoin: 0.005,
+  maxOutsideStake: 0.5,
+  minAmount: 5,
+  maxAmount: 200
+});
+
 export function companyTypeFor(text=''){
   const s=String(text||'');
   return COMPANY_TYPES.find(c=>c.keywords.split(',').some(k=>k&&s.includes(k)))||null;
@@ -115,7 +123,8 @@ export const TRANSACTION_LABELS = Object.freeze({
   'company-project': '公司项目',
   'company-sale': '居民购买',
   'company-invest': '公司投入',
-  'company-setup': '创业投入'
+  'company-setup': '创业投入',
+  'company-equity': '股权购买'
 });
 
 // 全镇经济快照。账本在 world.transactions，余额在居民/玩家身上。
@@ -131,7 +140,7 @@ export function economyStats(world) {
   const totalEarned = companyRevenue + sumType(['wage']);
   const totalSpent = sumType(['purchase', 'meal', 'rent', 'player-buy']);
   const totalGifts = sumType(['gift', 'player-gift']);
-  const totalInvested = sumType(['company-invest','company-setup']);
+  const totalInvested = sumType(['company-invest','company-setup','company-equity']);
   const avgMoney = residents.length ? Math.round((residentMoney / residents.length) * 10) / 10 : 0;
   return {
     currency: CURRENCY,

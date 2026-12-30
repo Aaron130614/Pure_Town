@@ -5,7 +5,7 @@ import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,career
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
 import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
-import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS} from '../shared/economy.mjs';
+import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 
@@ -199,6 +199,19 @@ export class Engine{
       company.totalSales=Number(company.totalSales)||0;
       const branches=Array.isArray(company.branches)?company.branches.filter((p,i,arr)=>COMPANY_BRANCH_LOCATIONS.includes(p)&&p!==company.locationId&&arr.indexOf(p)===i):[];
       company.branches=branches.slice(0,MAX_COMPANY_BRANCHES);
+      // 股东：去重、去掉老板自己、外部持股合计最多 50%，并清理已离开的居民。
+      let stakeTotal=0;
+      const investors=[];
+      for(const inv of Array.isArray(company.investors)?company.investors:[]){
+        if(!inv||typeof inv!=='object'||!inv.id||inv.id===company.ownerId)continue;
+        if(!this.world.residents.some(r=>r.id===inv.id))continue;
+        if(investors.some(x=>x.id===inv.id))continue;
+        const stake=Math.max(0,Math.min(COMPANY_SHARE.maxOutsideStake-stakeTotal,Number(inv.stake)||0));
+        if(stake<=0)continue;
+        investors.push({id:inv.id,name:String(inv.name||''),amount:Math.max(0,Math.round(Number(inv.amount)||0)),stake:Math.round(stake*10000)/10000});
+        stakeTotal+=stake;
+      }
+      company.investors=investors;
     }
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
@@ -314,7 +327,7 @@ export class Engine{
     this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
     const company={
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
-      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],
+      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],investors:[],
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
     };
     this.world.companies??=[];
@@ -337,10 +350,74 @@ export class Engine{
     const place=['home','cafe','bookstore','gym','store'].includes(plan.place)?plan.place:'home';
     return this.#createCompany(res,{name,type,product,place});
   }
+  #buyCompanyShares(res,plan){
+    if(res.isChild)return null;
+    const target=this.#companyByRef(plan.target);
+    if(!target||target.ownerId===res.id)return null;
+    const owner=this.#resident(target.ownerId);
+    if(!owner)return null;
+    const existingStake=(target.investors||[]).reduce((s,inv)=>s+Math.max(0,Number(inv.stake)||0),0);
+    const remaining=Math.max(0,COMPANY_SHARE.maxOutsideStake-existingStake);
+    if(remaining<COMPANY_SHARE.minAmount*COMPANY_SHARE.stakePerCoin-1e-9){
+      this.#addMemory(res,`我想入股「${target.name}」，但外部股份已经卖满了。`,'life',2);
+      return null;
+    }
+    let amount=clamp(Math.round(Number(plan.amount)||0),COMPANY_SHARE.minAmount,COMPANY_SHARE.maxAmount);
+    const maxAmount=Math.floor(remaining/COMPANY_SHARE.stakePerCoin+1e-9);
+    if(amount>maxAmount)amount=maxAmount;
+    if(amount<COMPANY_SHARE.minAmount)return null;
+    if((Number(res.money)||0)<amount){
+      this.#addMemory(res,`我想花${amount}纯纯币入股「${target.name}」，但现金不够。`,'life',2);
+      return null;
+    }
+    const stake=Math.round(amount*COMPANY_SHARE.stakePerCoin*10000)/10000;
+    res.money=(Number(res.money)||0)-amount;
+    owner.money=(Number(owner.money)||0)+amount;
+    target.investors=Array.isArray(target.investors)?target.investors:[];
+    const existing=target.investors.find(inv=>inv.id===res.id);
+    if(existing){
+      existing.amount=(Number(existing.amount)||0)+amount;
+      existing.stake=Math.round(((Number(existing.stake)||0)+stake)*10000)/10000;
+      existing.name=res.name;
+    }else{
+      target.investors.push({id:res.id,name:res.name,amount,stake});
+    }
+    const pct=Math.round(stake*10000)/100;
+    this.#recordTx('company-equity',res.id,owner.id,amount,`买下「${target.name}」${pct}% 股份`,target.locationId||'home');
+    this.#recordEvent('company',`${res.name} 花 ${amount} 纯纯币买下「${target.name}」${pct}% 的股份，成为股东。`,{actorIds:[res.id,owner.id]});
+    this.#addMemory(res,`我花${amount}纯纯币入股了${owner.name}的公司「${target.name}」，占${pct}%，之后按比例分享每日市场营收。`,'work',5,[owner.id]);
+    this.#addMemory(owner,`${res.name}花${amount}纯纯币买下了我们公司「${target.name}」${pct}%的股份。`,'work',4,[res.id]);
+    return target;
+  }
+  // 每日市场营收按外部持股比例分红；老板拿剩余部分。项目收入和居民购买仍归老板。
+  #distributeDailyRevenue(company,revenue){
+    const owner=this.#resident(company.ownerId);
+    if(!owner)return 0;
+    let distributed=0;
+    for(const inv of company.investors||[]){
+      const res=this.#resident(inv.id);
+      const stake=Math.max(0,Number(inv.stake)||0);
+      if(!res||stake<=0)continue;
+      const share=Math.max(0,Math.min(revenue-distributed,Math.round(revenue*stake)));
+      if(share<=0)continue;
+      res.money=(Number(res.money)||0)+share;
+      distributed+=share;
+      const pct=Math.round(stake*10000)/100;
+      this.#recordTx('company-revenue','market',res.id,share,`${company.name}每日营收（${pct}% 股东分红）`,company.locationId||res.location);
+      this.#addMemory(res,`我入股的「${company.name}」今天给我分红 ${share} 纯纯币。`,'work',2);
+    }
+    const ownerShare=Math.max(0,revenue-distributed);
+    if(ownerShare>0){
+      owner.money=(Number(owner.money)||0)+ownerShare;
+      this.#recordTx('company-revenue','market',owner.id,ownerShare,`${company.name}每日营收`,company.locationId||owner.location);
+    }
+    return ownerShare;
+  }
   #applyCompanyPlan(res,plan){
     if(!plan||res.isChild)return;
     const action=plan.action||'found';
     if(action==='found'){this.#createCompany(res,plan);return;}
+    if(action==='buyshares'){this.#buyCompanyShares(res,plan);this.#touch();return;}
     const company=this.#companyOf(res.id);
     if(!company)return;
     if(action==='invest'){
@@ -567,6 +644,7 @@ export class Engine{
     this.busy.delete(res.id);
     for(const company of this.world.companies||[]){
       if(company.ownerId===res.id&&company.status!=='closed'){company.status='closed';company.closedClock=this.world.clock}
+      if(Array.isArray(company.investors))company.investors=company.investors.filter(inv=>inv.id!==res.id);
     }
     this.world.residents=this.world.residents.filter(r=>r.id!==res.id);
     for(const other of this.world.residents)delete other.relations?.[res.id];
@@ -891,6 +969,10 @@ export class Engine{
       }else if(action==='expand'){
         const place=cleanText(String(data.company.place||data.company.location||''),20);
         if(place)companyPlan={action:'expand',place};
+      }else if(action==='buyshares'){
+        const target=cleanText(String(data.company.target||data.company.company||data.company.name||''),40);
+        const amount=Math.round(Number(data.company.amount)||0);
+        if(target&&amount>=COMPANY_SHARE.minAmount&&amount<=COMPANY_SHARE.maxAmount)companyPlan={action:'buyshares',target,amount};
       }else if(action==='close'){companyPlan={action:'close'};}
     }
     // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。
@@ -1472,10 +1554,10 @@ export class Engine{
         company.totalRevenue=(Number(company.totalRevenue)||0)+revenue;
         company.reputation=clamp((Number(company.reputation)||0)+1,0,100);
         this.#refreshCompanyLevel(company);
-        owner.money=(Number(owner.money)||0)+revenue;
-        this.#recordTx('company-revenue','market',owner.id,revenue,`${company.name}每日营收`,company.locationId||owner.location);
-        this.#recordEvent('company',`「${company.name}」今天市场营收 ${revenue} 纯纯币（老板 ${owner.name}）。`,{actorIds:[owner.id]});
-        this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${revenue} 纯纯币。`,'work',3);
+        const ownerShare=this.#distributeDailyRevenue(company,revenue);
+        const dividend=revenue-ownerShare;
+        this.#recordEvent('company',`「${company.name}」今天市场营收 ${revenue} 纯纯币${dividend>0?`（其中 ${dividend} 纯纯币分给股东）`:''}（老板 ${owner.name}）。`,{actorIds:[owner.id]});
+        this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${ownerShare} 纯纯币${dividend>0?`（公司总营收 ${revenue}，${dividend} 分给股东）`:''}。`,'work',3);
       }
     }
   }

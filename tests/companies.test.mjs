@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {Store} from '../server/store.mjs';
 import {Engine} from '../server/engine.mjs';
 import {mainlineRelated} from '../shared/life.mjs';
+import {companyDailyRevenue} from '../shared/economy.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const waitFor=async(fn,timeout=12000)=>{
@@ -133,6 +134,53 @@ test('公司可以在其他创业空间开分店，分店提高营收',async t=>
   assert.deepEqual(company.branches,['bookstore']);
   assert.equal(a.money,60,'开分店花 40 纯纯币');
   assert.ok(world.events.some(e=>e.type==='company'&&/分店/.test(e.text)));
+});
+
+test('居民可以入股别人的公司，并按持股比例分享每日市场营收',async t=>{
+  const store=makeStore(t);
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='小满')return {thought:'看好阿澈的工作室，买一点股份。',place:'home',activity:'relax',action:'研究入股阿澈的工作室',duration:20,mood:'认真',company:{action:'buyShares',target:'阿澈设计事务所',amount:40}};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const a=world.residents.find(r=>r.name==='阿澈');
+  const b=world.residents.find(r=>r.name==='小满');
+  const company={id:'test-company-2',name:'阿澈设计事务所',type:'设计工作室',product:'插画/海报',price:24,ownerId:a.id,locationId:'cafe',status:'active',reputation:2,level:1,capital:20,totalRevenue:0,totalSales:0,branches:[],investors:[],foundedClock:world.clock,foundedAt:Date.now(),lastSettleDay:null};
+  world.companies.push(company);a.companyId=company.id;a.money=100;b.money=100;
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  b.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>company.investors?.length===1&&b.money===60);
+  engine.stop();
+  const inv=company.investors[0];
+  assert.equal(inv.id,b.id);
+  assert.equal(inv.amount,40);
+  assert.equal(inv.stake,0.2,'40 币 = 20% 股份');
+  assert.equal(a.money,140,'入股的钱付给老板');
+  assert.ok(world.transactions.some(t=>t.type==='company-equity'&&t.from===b.id&&t.to===a.id&&t.amount===40));
+  // 让世界到 20:00，检查每日市场营收按 80/20 分给老板和股东。
+  const day=Math.floor(world.clock/1440)+1;
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;r.lastRentDay=day;}
+  world.clock=20*60-1;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>world.transactions.some(t=>t.type==='company-revenue'));
+  engine.stop();
+  const revenue=company.totalRevenue;
+  const investorShare=Math.round(revenue*0.2);
+  assert.equal(b.money,60+investorShare,'股东拿到 20% 分红');
+  assert.equal(a.money,140+revenue-investorShare,'老板拿剩余 80%');
+  assert.ok(world.transactions.some(t=>t.type==='company-revenue'&&t.to===b.id&&/股东分红/.test(t.note)));
+  assert.ok(world.events.some(e=>e.type==='company'&&/股东/.test(e.text)));
+  assert.equal(company.totalRevenue,revenue,'公司总营收仍按全额计入');
+  assert.ok(revenue>0);
+  assert.equal(companyDailyRevenue({...company,reputation:2}),revenue);
 });
 
 test('关系进展加快，且对话带来的兴趣/目标/性格变化不能越过人物主线',async t=>{
