@@ -950,13 +950,14 @@ function economyHtml(e,openDetails){
     ${recent.length?`<div class="txList">${recent.map(tx=>txRowHtml(tx)).join('')}</div>`:'<p class="emptyNote">还没有交易</p>'}
   </section>`;
 
-  const companyRows=companies.map(c=>`<div class="econCompany">
-    <span class="econResName">${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span>
+  const rankedCompanies=[...companies].sort((a,b)=>(Number(b.totalRevenue)||0)-(Number(a.totalRevenue)||0)||(Number(b.reputation)||0)-(Number(a.reputation)||0));
+  const companyRows=rankedCompanies.map((c,i)=>`<div class="econCompany${i===0?' top':''}">
+    <span class="econResName"><span class="companyRank">#${i+1}</span> ${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span>
     <span class="econResJob">${esc(c.type||'公司')} · ${esc(c.product||'')} · ${coinIcon(10)}${fmtAmount(c.price)}/单 · ${esc(c.locationName||'')}</span>
-    <span class="companyMeta">口碑 ${fmtAmount(c.reputation)} · 等级 ${fmtAmount(c.level)} · 成交 ${fmtAmount(c.totalSales)} 单 · 营收 ${coinIcon(10)}${fmtAmount(c.totalRevenue)}</span>
+    <span class="companyMeta">口碑 ${fmtAmount(c.reputation)} · 等级 ${fmtAmount(c.level)} · 分店 ${fmtAmount((c.branches||[]).length)} · 成交 ${fmtAmount(c.totalSales)} 单 · 营收 ${coinIcon(10)}${fmtAmount(c.totalRevenue)}</span>
   </div>`).join('');
   const companiesHtml=`<section class="econSection">
-    <div class="econSectionHead"><h3>居民公司</h3><span class="soft">${companies.length?`${companies.length} 家正在运营`:'居民可以直接开公司'}</span></div>
+    <div class="econSectionHead"><h3>小镇公司榜</h3><span class="soft">${companies.length?`按营收排序 · ${companies.length} 家在运营`:'居民可以直接开公司'}</span></div>
     ${companyRows?`<div class="econResidentList">${companyRows}</div>`:'<p class="emptyNote">还没有公司。居民们正在盘算自己的创业方向。</p>'}
   </section>`;
 
@@ -1284,7 +1285,7 @@ function renderResidentDialog(force=false){
   const routineHtml=(r.routine||[]).map(b=>`<div class="routineRow"><b>${pad(Math.floor(b.start/60))}:${pad(b.start%60)}–${pad(Math.floor(b.end/60))}:${pad(b.end%60)}</b><span>${esc(b.label)} · ${esc(loc(b.place)?.name||b.place)}</span></div>`).join('');
   const selfHtml=(r.selfChanges||[]).map(c=>`<div class="selfChange"><b>${esc(c.kind==='goal'?'目标':c.kind==='personality'?'性格':c.kind==='speaking'?'说话方式':'变化')}</b> · ${c.by==='自我整理'?'自己整理':`与${esc(c.by||'别人')}聊过后`}<br>${esc(c.to)}</div>`).join('');
   const company=r.company||null;
-  const companyLine=company?`${company.name} · ${company.type} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)}`:`还没有公司 · 创业想法：${r.companyAmbition||'开一家自己的公司'}`;
+  const companyLine=company?`${company.name} · ${company.type} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)} · 分店 ${fmtAmount((company.branches||[]).length)}`:`还没有公司 · 创业想法：${r.companyAmbition||'开一家自己的公司'}`;
   const mainline=r.mainline||{};
   const roleText=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无空间角色';
   const facility=r.lastFacility||null;
@@ -1331,7 +1332,7 @@ function renderResidentDialog(force=false){
         <h4>公司 · 人物主线</h4>
         <p><b>人物主线：</b>${esc(mainline.identity||r.identity||'镇民')} → ${esc(mainline.job||r.job||'未定')}；核心兴趣：${esc((mainline.interests||r.interests||[]).slice(0,8).join('、')||'未定')}</p>
         <p><b>创业想法：</b>${esc(r.companyAmbition||'开一家自己的公司')}</p>
-        ${company?`<p><b>公司：</b>${esc(company.name)}（${esc(company.type)} · ${esc(company.product)} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)} · 等级 ${fmtAmount(company.level)} · 成交 ${fmtAmount(company.totalSales)} 单 · 累计营收 ${coinIcon(11)}${fmtAmount(company.totalRevenue)}）</p>`:'<p class="soft">还没有自己的公司。等到居民想开公司时，这里会出现 TA 的公司。</p>'}
+        ${company?`<p><b>公司：</b>${esc(company.name)}（${esc(company.type)} · ${esc(company.product)} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)} · 等级 ${fmtAmount(company.level)} · 分店 ${fmtAmount((company.branches||[]).length)} · 成交 ${fmtAmount(company.totalSales)} 单 · 累计营收 ${coinIcon(11)}${fmtAmount(company.totalRevenue)}）</p>`:'<p class="soft">还没有自己的公司。等到居民想开公司时，这里会出现 TA 的公司。</p>'}
         <p class="soft">职业、兴趣、公司类型都被人物主线约束；只能沿主线成长，不能突然转行。</p>
       </section>
       <section class="rdCard">

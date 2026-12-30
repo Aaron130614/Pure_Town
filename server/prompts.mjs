@@ -1,5 +1,5 @@
 import {allLocations,BUILDING_TYPES,freePlots} from '../shared/layout.mjs';
-import {CURRENCY,COMPANY_REFERENCE_GUIDE,TRANSACTION_LABELS} from '../shared/economy.mjs';
+import {CURRENCY,COMPANY_REFERENCE_GUIDE,MAX_COMPANY_BRANCHES,TRANSACTION_LABELS} from '../shared/economy.mjs';
 
 export const ACTIVITIES=['sleep','eat','social','read','exercise','relax','work','cook','shop','wander','create','music','shower','romance','family','build'];
 export const RELATION_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
@@ -95,7 +95,7 @@ export function decisionMessages(world,resident){
   const mainlineInterests=(core.interests||resident.interests||[]).slice(0,8).join('、')||'还未确定';
   const ambition=resident.companyAmbition||core.ambition||'开一家自己的公司';
   const myCompanyText=myCompany
-    ? `你的公司「${myCompany.name}」：${myCompany.type}，产品/服务：${myCompany.product}，定价 ${myCompany.price} 纯纯币/单，口碑 ${myCompany.reputation}/100，等级 ${myCompany.level}，累计营收 ${myCompany.totalRevenue||0}，累计成交 ${myCompany.totalSales||0} 单，地址：${placeName(world,myCompany.locationId||'home')}。每天 20:00 有市场基础营收；经营公司（activity 写 工作/经营/开发/接单 等）有项目收入；其他居民买你的产品会把钱付给你。`
+    ? `你的公司「${myCompany.name}」：${myCompany.type}，产品/服务：${myCompany.product}，定价 ${myCompany.price} 纯纯币/单，口碑 ${myCompany.reputation}/100，等级 ${myCompany.level}，累计营收 ${myCompany.totalRevenue||0}，累计成交 ${myCompany.totalSales||0} 单，地址：${placeName(world,myCompany.locationId||'home')}；分店 ${(myCompany.branches||[]).length}/${MAX_COMPANY_BRANCHES}${(myCompany.branches||[]).length?`（${myCompany.branches.map(p=>placeName(world,p)).join('、')}）`:''}。每天 20:00 有市场基础营收；经营公司（activity 写 工作/经营/开发/接单 等）有项目收入；其他居民买你的产品会把钱付给你。分店越多，每日营收和项目收入越高。`
     : `你还没有自己的公司。你心里一直有个想法：${ambition}。开公司需要 ${CURRENCY.companySetup} 纯纯币启动资金，地址可以选 cafe/bookstore/gym/store 四个创业空间或 home。`;
   const recent=(world.transactions||[]).filter(t=>t.from===resident.id||t.to===resident.id).slice(0,4);
   const recentText=recent.length
@@ -133,7 +133,7 @@ export function decisionMessages(world,resident){
     `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
     `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
     `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
-    `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"cafe|bookstore|gym|store|home"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"close"} 关掉公司。`,
+    `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"cafe|bookstore|gym|store|home"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"close"} 关掉公司。`,
     `**经营公司**：把 activity 写成经营公司/开发产品/接单/提供服务/创作/写代码等，动作结束时会按投入时间给公司带来项目收入并提升口碑；每天 20:00 公司还会按口碑、等级和定价结算每日市场营收。定价越高买的人越少。`,
     `**消费**：想买东西时，在 purchase 填 {"item":"具体东西","amount":金额,"company":"公司名（可选，向居民的公司购买）"}；金额自己按参考价合理填写（1-300）。钱不够会买不成。`,
     `**赠予**：想送钱给别人时，在 gift 填 {"to":"居民名","amount":金额}（1-200）；只能送给镇上的其他居民，用户没有可直接转账的钱包。`,

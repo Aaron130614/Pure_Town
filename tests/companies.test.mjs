@@ -109,6 +109,32 @@ test('模型明确说要开公司但漏填 company 字段时，会按人物主�
   assert.match(company.name,/小满的咖啡馆/);
 });
 
+test('公司可以在其他创业空间开分店，分店提高营收',async t=>{
+  const store=makeStore(t);
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='阿澈')return {thought:'去纸页创业开一家分店。',place:'home',activity:'relax',action:'筹备设计事务所的分店',duration:20,mood:'兴奋',company:{action:'expand',place:'bookstore'}};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const a=world.residents.find(r=>r.name==='阿澈');
+  const company={id:'test-company-1',name:'阿澈设计事务所',type:'设计工作室',product:'插画/海报',price:24,ownerId:a.id,locationId:'cafe',status:'active',reputation:2,level:1,capital:20,totalRevenue:0,totalSales:0,branches:[],foundedClock:world.clock,foundedAt:Date.now(),lastSettleDay:null};
+  world.companies.push(company);a.companyId=company.id;a.money=100;
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  a.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>company.branches.includes('bookstore'));
+  engine.stop();
+  assert.deepEqual(company.branches,['bookstore']);
+  assert.equal(a.money,60,'开分店花 40 纯纯币');
+  assert.ok(world.events.some(e=>e.type==='company'&&/分店/.test(e.text)));
+});
+
 test('关系进展加快，且对话带来的兴趣/目标/性格变化不能越过人物主线',async t=>{
   const store=makeStore(t);
   let mode='chat';

@@ -10,6 +10,7 @@ export const CURRENCY = Object.freeze({
   startingChild: 20,
   dailyRent: 6,
   companySetup: 20,
+  branchCost: 40,
   bankName: '纯纯银行',
   // 存款年化约 3.65%（按天复利 0.01%/天），欠款年化约 36.5%（0.1%/天）。
   savingsRatePerDay: 0.0001,
@@ -36,6 +37,10 @@ export const COMPANY_TYPES = Object.freeze([
 export const COMPANY_REFERENCE_GUIDE = COMPANY_TYPES.map(c=>`${c.type} ${c.price} 币/单（${c.product}）`).join('；') +
   '。定价越高需求越低；居民可以自由定价，但价格太高会没人买。';
 
+// 分店：公司可以在另外的创业空间开分店（不含总部），每家分店提高每日营收与项目收入。
+export const MAX_COMPANY_BRANCHES = 3;
+export const COMPANY_BRANCH_LOCATIONS = Object.freeze(['cafe','bookstore','gym','store']);
+
 export function companyTypeFor(text=''){
   const s=String(text||'');
   return COMPANY_TYPES.find(c=>c.keywords.split(',').some(k=>k&&s.includes(k)))||null;
@@ -51,17 +56,18 @@ export function companyDemand(price){
 
 const companyLevel=c=>clampNum(c?.level,1,5,1);
 const companyReputation=c=>clampNum(c?.reputation,0,100,0);
+const companyBranches=c=>Array.isArray(c?.branches)?c.branches.length:0;
 
 // 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
 export function companyDailyRevenue(company){
-  const base=4+companyLevel(company)*2+companyReputation(company)*0.05;
+  const base=4+companyLevel(company)*2+companyReputation(company)*0.05+companyBranches(company)*3;
   return Math.max(1,Math.round(base*companyDemand(company?.price)));
 }
 
 // 居民把时间投入自己的公司/项目时的即时项目收入（按分钟折算）。
 export function companyProjectRevenue(company,minutes){
   const m=clampNum(minutes,1,480,60);
-  const base=4+companyLevel(company)*3+companyReputation(company)*0.06;
+  const base=4+companyLevel(company)*3+companyReputation(company)*0.06+companyBranches(company)*2;
   return Math.max(1,Math.round(base*companyDemand(company?.price)*(m/60)));
 }
 

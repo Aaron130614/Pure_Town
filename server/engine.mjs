@@ -5,7 +5,7 @@ import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,career
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
 import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
-import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor} from '../shared/economy.mjs';
+import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 
@@ -197,6 +197,8 @@ export class Engine{
       company.capital=Number(company.capital)||0;
       company.totalRevenue=Number(company.totalRevenue)||0;
       company.totalSales=Number(company.totalSales)||0;
+      const branches=Array.isArray(company.branches)?company.branches.filter((p,i,arr)=>COMPANY_BRANCH_LOCATIONS.includes(p)&&p!==company.locationId&&arr.indexOf(p)===i):[];
+      company.branches=branches.slice(0,MAX_COMPANY_BRANCHES);
     }
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
@@ -312,7 +314,7 @@ export class Engine{
     this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
     const company={
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
-      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,
+      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
     };
     this.world.companies??=[];
@@ -350,6 +352,22 @@ export class Engine{
         this.#refreshCompanyLevel(company);
         this.#recordEvent('company',`${res.name} 给「${company.name}」投入 ${amount} 纯纯币，口碑提升到 ${company.reputation}。`,{actorIds:[res.id]});
         this.#addMemory(res,`我给自己的公司「${company.name}」投了${amount}纯纯币。`,'work',4);
+      }
+    }else if(action==='expand'){
+      const place=cleanText(String(plan.place||''),20);
+      company.branches=Array.isArray(company.branches)?company.branches:[];
+      if(!COMPANY_BRANCH_LOCATIONS.includes(place)||place===company.locationId||company.branches.includes(place)){
+        // 总部所在的空间不能再开分店，也不能重复开；无效指令直接忽略。
+      }else if(company.branches.length>=MAX_COMPANY_BRANCHES){
+        this.#addMemory(res,`我想给「${company.name}」再开一家分店，但分店数量已经到上限了。`,'work',2);
+      }else{
+        this.#charge(res,CURRENCY.branchCost,'company-invest',`为「${company.name}」开分店（${placeName(this.world,place)}）`,place);
+        company.capital=(Number(company.capital)||0)+CURRENCY.branchCost;
+        company.branches.push(place);
+        company.reputation=clamp((Number(company.reputation)||0)+2,0,100);
+        this.#refreshCompanyLevel(company);
+        this.#recordEvent('company',`${res.name} 在${placeName(this.world,place)}给「${company.name}」开了一家分店。`,{actorIds:[res.id]});
+        this.#addMemory(res,`我在${placeName(this.world,place)}给自己的公司「${company.name}」开了一家分店。`,'work',5);
       }
     }else if(action==='reprice'){
       const price=clamp(Math.round(Number(plan.price)||0),1,300);
@@ -621,13 +639,6 @@ export class Engine{
     this.#recordEvent('system','小镇重新开始了；镇民和用户都回到了新的起点。');
     this.#touch();
   }
-  pauseForIdle(){
-    if(this.world.paused)return false;
-    this.world.paused=true;
-    this.#recordEvent('system','一段时间没有人观察，小镇自动暂停了。');
-    this.#touch();
-    return true;
-  }
   setPaused(paused){
     if(!paused&&!hasAnyApi(this.db))throw new Error('还没有配置模型 API。请先在顶栏「模型 API」或 .env 中配置。');
     this.world.paused=!!paused;
@@ -877,6 +888,9 @@ export class Engine{
       }else if(action==='reprice'){
         const price=Math.round(Number(data.company.price)||0);
         if(Number.isFinite(price)&&price>=1&&price<=300)companyPlan={action:'reprice',price};
+      }else if(action==='expand'){
+        const place=cleanText(String(data.company.place||data.company.location||''),20);
+        if(place)companyPlan={action:'expand',place};
       }else if(action==='close'){companyPlan={action:'close'};}
     }
     // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。

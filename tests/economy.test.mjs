@@ -57,6 +57,9 @@ test('经济基础：公司营收、餐费与初始钱包',()=>{
   const company={price:20,level:1,reputation:0};
   assert.ok(companyDailyRevenue(company)>0);
   assert.ok(companyProjectRevenue(company,120)>companyProjectRevenue(company,60));
+  const branched={...company,branches:['bookstore']};
+  assert.ok(companyDailyRevenue(branched)>companyDailyRevenue(company),'开分店应提高每日营收');
+  assert.ok(companyProjectRevenue(branched,120)>companyProjectRevenue(company,120),'开分店应提高项目收入');
   const stats=economyStats({residents:[{money:10},{money:30}],transactions:[{type:'company-revenue',amount:8},{type:'company-sale',amount:5},{type:'meal',amount:2}],companies:[{status:'active',price:20}]});
   assert.equal(stats.avgMoney,20);
   assert.equal(stats.totalMoney,40);

@@ -1,4 +1,4 @@
-﻿import {createServer} from 'node:http';
+import {createServer} from 'node:http';
 import {createHash,randomBytes} from 'node:crypto';
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 import {extname,join,resolve as resolvePath} from 'node:path';
@@ -14,7 +14,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='8.0.0';
+export const APP_VERSION='8.1.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -117,6 +117,7 @@ function stateResident(r,user,owners,companies=[]){
     company:company?{
       id:company.id,name:company.name,type:company.type,product:company.product,price:company.price,
       reputation:company.reputation,level:company.level,locationId:company.locationId,
+      branches:company.branches||[],
       totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0
     }:null,
     companyAmbition:r.companyAmbition||'',
@@ -135,6 +136,7 @@ function companyView(world){
     ownerName:(world.residents||[]).find(r=>r.id===c.ownerId)?.name||'已离开',
     locationId:c.locationId||'home',locationName:placeLabel(c.locationId||'home'),
     reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,
+    branches:(c.branches||[]).map(id=>({id,name:placeLabel(id)})),
     foundedClock:c.foundedClock||0
   }));
 }
@@ -203,13 +205,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
     return req.socket.remoteAddress||'';
   };
   const cookieSecure=req=>secureCookie||(trustProxy&&String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https');
-  let lastSeen=Date.now();
-  const idleSeconds=env.PURETOWN_IDLE_PAUSE_SECONDS===undefined?120:Number(env.PURETOWN_IDLE_PAUSE_SECONDS);
   const autoResume=env.PURETOWN_AUTO_RESUME!=='0';
-  const idleTimer=idleSeconds>0?setInterval(()=>{
-    if(!store.world.paused&&Date.now()-lastSeen>idleSeconds*1000)engine.pauseForIdle();
-  },10000):null;
-  idleTimer?.unref?.();
 
   function tokenOf(req){return parseCookies(req.headers.cookie)[SESSION_COOKIE]||''}
   function currentUser(req){
@@ -355,8 +351,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
       }
       if(req.method==='GET'&&path==='/api/state'){
         if(!user)throw httpError('请先登录',401);
-        lastSeen=Date.now();
-        // 开源版：世界自动运行。打开页面/轮询时如果处于暂停（例如闲置自动暂停），就继续。
+        // 开源版：世界自动运行。打开页面/轮询时如果处于暂停（例如服务重启后），就继续。
         if(autoResume&&store.world.paused){
           try{engine.setPaused(false)}catch{}
         }
@@ -366,7 +361,6 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
         if(!user)throw httpError('请先登录',401);
         const body=await readBody(req);
         try{
-          lastSeen=Date.now();
           const result=await engine.userTalk(body.residentId,body.message);
           return json(res,200,result);
         }catch(error){throw httpError(error instanceof AiError?error.message:(error?.message||'对话失败'),400)}
@@ -511,7 +505,6 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
       return json(res,status,{error:status>=500?'服务器内部错误':(error?.message||'请求失败')});
     }
   });
-  server.on('close',()=>{if(idleTimer)clearInterval(idleTimer)});
   return {server,store,engine};
 }
 
