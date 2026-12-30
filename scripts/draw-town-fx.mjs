@@ -8,7 +8,7 @@
  *
  * 两张图都是 2400×1600 透明叠加层，坐标与 public/assets/map.svg 完全对齐。
  * 内部仍按旧 1800×1200 坐标编写动画，统一包在 <g transform="scale(4/3)"> 里输出 2400×1600；
- * 这与新 map.svg「旧画面整体 ×4/3」的放大完全一致。唯一的局部差异：街角咖啡在新地图里下移了 40px
+ * 这与新 map.svg「旧画面整体 ×4/3」的放大完全一致。唯一的局部差异：街角创业在新地图里下移了 40px
  * （20 设计像素，±40px 局部摊开），所以咖啡馆相关的烟/旗/蒸汽/窗灯在旧坐标里额外 +30y。
  * 只使用 SVG 基础图元 + SMIL <animate>/<animateTransform>；无脚本、无外链、无字体、无 <image>。
  * 用法：node scripts/draw-town-fx.mjs
@@ -668,7 +668,7 @@ function buildNightLayer() {
   homeParts.push(steadyWin(310.5, 157.5, 24, 18, { dur: 5.8, begin: '-1.5s', hi: 0.26, lo: 0.1, panes: [[313.5, 160.5, 6, 5, '-0.6s'], [325.5, 168.5, 5, 4, '-1.8s']] }));
   homeParts.push(steadyWin(312, 321, 36, 7.5, { dur: 5.2, begin: '-1.1s', hi: 0.26, lo: 0.12 }));
 
-  // 纸页书店：三层窗 3 + 二层圆窗 + 一层橱窗 2 + 门楣亮子
+  // 纸页创业：三层窗 3 + 二层圆窗 + 一层橱窗 2 + 门楣亮子
   const bookParts = [];
   bookParts.push(steadyWin(676.5, 253.5, 36, 22.5, { dur: 6.6, begin: '0s', panes: [[680.5, 256.5, 9, 5, '-0.8s']] }));
   bookParts.push(steadyWin(754.5, 253.5, 36, 22.5, { dur: 7.0, begin: '-1.9s', panes: [[776.5, 266.5, 9, 5, '-1.4s']] }));
@@ -678,20 +678,20 @@ function buildNightLayer() {
   bookParts.push(roundWin(772.5, 174, 12.5, { dur: 7.4, begin: '-1.2s' }));
   bookParts.push(steadyWin(756, 304.5, 33, 7.5, { dur: 5.8, begin: '-2.0s', hi: 0.26, lo: 0.12 }));
 
-  // 铁树健身房：两扇大窗 + 玻璃门
+  // 铁树创业：两扇大窗 + 玻璃门
   const gymParts = [];
   gymParts.push(steadyWin(1206, 243, 84, 48, { dur: 6.4, begin: '0s', hi: 0.3, panes: [[1212, 248, 16, 11, '-0.9s'], [1268, 272, 15, 11, '-1.9s']] }));
   gymParts.push(toggleWin(1380, 243, 84, 48, { dur: 10.0, begin: '-3.0s', on: 0.28, t1: 0.58, t2: 0.83, dark: 0.56 }));
   gymParts.push(steadyWin(1312.5, 298.5, 19.5, 31.5, { dur: 6.0, begin: '-1.2s', hi: 0.26, lo: 0.12 }));
   gymParts.push(steadyWin(1338, 298.5, 19.5, 31.5, { dur: 6.6, begin: '-2.2s', hi: 0.26, lo: 0.12 }));
 
-  // 街角咖啡：两扇大窗 + 玻璃门
+  // 街角创业：两扇大窗 + 玻璃门
   const cafeParts = [];
   cafeParts.push(steadyWin(168, 537 + CAFE_DY, 93, 40.5, { dur: 6.8, begin: '-0.6s', hi: 0.3, panes: [[174, 542 + CAFE_DY, 18, 9, '-1.0s'], [236, 562 + CAFE_DY, 18, 10, '-2.2s']] }));
   cafeParts.push(toggleWin(369, 537 + CAFE_DY, 93, 40.5, { dur: 9.8, begin: '-2.8s', on: 0.3, t1: 0.57, t2: 0.82 }));
   cafeParts.push(steadyWin(303, 534 + CAFE_DY, 24, 15, { dur: 5.6, begin: '-1.8s', hi: 0.26, lo: 0.12 }));
 
-  // 叮当便利店：两扇橱窗 + 玻璃门
+  // 叮当创业：两扇橱窗 + 玻璃门
   const storeParts = [];
   storeParts.push(toggleWin(1341, 537, 96, 40.5, { dur: 9.4, begin: '-1.2s', on: 0.3, t1: 0.6, t2: 0.83 }));
   storeParts.push(steadyWin(1518, 537, 96, 40.5, { dur: 6.6, begin: '-2.0s', hi: 0.3, panes: [[1524, 542, 20, 10, '-0.8s'], [1586, 542, 20, 10, '-1.9s']] }));

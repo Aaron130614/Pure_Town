@@ -6,16 +6,16 @@ export const MAP={width:2400,height:1600,tile:16};
 export const LOCATIONS=[
   {id:'home',name:'纯纯公寓',short:'公寓',kind:'home',x:440,y:570,
     desc:'几位居民合租的老公寓，有暖黄的窗、共享厨房和一张总是堆着零食的茶几。',tags:['休息','做饭','发呆','室友']},
-  {id:'cafe',name:'街角咖啡',short:'咖啡',kind:'food',x:420,y:690,
-    desc:'转角的小咖啡馆，常有刚出炉的肉桂卷和压低声音的八卦。',tags:['咖啡','甜点','聊天','看人']},
-  {id:'bookstore',name:'纸页书店',short:'书店',kind:'culture',x:1030,y:570,
-    desc:'木门吱呀作响的旧书店，二楼靠窗的位置能看到整条主街。',tags:['阅读','安静','旧书','画画']},
+  {id:'cafe',name:'街角创业',short:'街角创业',kind:'food',x:420,y:690,
+    desc:'由旧咖啡馆改成的创业空间，居民可以在这里开自己的公司、谈合作和做路演。',tags:['创业','公司','办公','路演']},
+  {id:'bookstore',name:'纸页创业',short:'纸页创业',kind:'culture',x:1030,y:570,
+    desc:'由旧书店改成的创业空间，适合读书、写作和开内容类公司。',tags:['创业','内容','办公','阅读']},
   {id:'plaza',name:'喷泉广场',short:'广场',kind:'social',x:1250,y:930,
     desc:'小镇正中的石砌广场，喷泉边总有鸽子和路过的人。',tags:['散步','偶遇','广场活动','发呆']},
-  {id:'gym',name:'铁树健身房',short:'健身房',kind:'fitness',x:1780,y:570,
-    desc:'器材不算新但很干净的小健身房，墙上贴着褪色的海报。',tags:['运动','流汗','活力','淋浴']},
-  {id:'store',name:'叮当便利店',short:'便利店',kind:'shop',x:1970,y:650,
-    desc:'亮着灯的小便利店，关东煮、冰棍和夜宵都能在这里找到。',tags:['买东西','夜宵','零食','日用品']},
+  {id:'gym',name:'铁树创业',short:'铁树创业',kind:'fitness',x:1780,y:570,
+    desc:'由旧健身房改成的创业空间，适合运动、训练和开健康类公司。',tags:['创业','运动','办公','训练']},
+  {id:'store',name:'叮当创业',short:'叮当创业',kind:'shop',x:1970,y:650,
+    desc:'由旧便利店改成的创业空间，适合零售、手作和生活服务公司。',tags:['创业','零售','办公','手作']},
   {id:'park',name:'河畔公园',short:'公园',kind:'outdoor',x:460,y:1240,
     desc:'沿着河岸的草地和长椅，风里有青草与水汽的味道。',tags:['散步','看河','野餐','喂猫']},
   {id:'dock',name:'星光码头',short:'码头',kind:'outdoor',x:1740,y:1240,
@@ -53,10 +53,10 @@ export const PLACE_LABEL={
 // 与旧值的关系：整体 ×4/3；cafe 额外 +40y（局部摊开）。
 export const BASE_BUILDING_HITBOXES={
   home:{x:184,y:52,w:516,h:492,label:'纯纯公寓'},
-  bookstore:{x:840,y:80,w:382,h:466,label:'纸页书店'},
-  gym:{x:1546,y:106,w:474,h:442,label:'铁树健身房'},
-  cafe:{x:164,y:694,w:514,h:366,label:'街角咖啡'},
-  store:{x:1744,y:654,w:456,h:366,label:'叮当便利店'}
+  bookstore:{x:840,y:80,w:382,h:466,label:'纸页创业'},
+  gym:{x:1546,y:106,w:474,h:442,label:'铁树创业'},
+  cafe:{x:164,y:694,w:514,h:366,label:'街角创业'},
+  store:{x:1744,y:654,w:456,h:366,label:'叮当创业'}
 };
 
 export const BUILDING_TYPES=[

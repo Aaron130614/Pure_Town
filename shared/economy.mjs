@@ -1,5 +1,6 @@
 // 纯纯镇 · 纯纯币经济基础数据。
-// 居民和玩家共用一套币；所有余额、工资、消费、赠予都写进 world.transactions。
+// v8：不再有固定工资和固定商店；居民靠开公司/经营项目/彼此购买来赚钱。
+// 居民共用一套币；所有余额、营收、消费、投资、赠予都写进 world.transactions。
 
 export const CURRENCY = Object.freeze({
   name: '纯纯币',
@@ -8,6 +9,7 @@ export const CURRENCY = Object.freeze({
   startingResident: 160,
   startingChild: 20,
   dailyRent: 6,
+  companySetup: 20,
   bankName: '纯纯银行',
   // 存款年化约 3.65%（按天复利 0.01%/天），欠款年化约 36.5%（0.1%/天）。
   savingsRatePerDay: 0.0001,
@@ -15,8 +17,55 @@ export const CURRENCY = Object.freeze({
   loanLimit: 200
 });
 
-// 时薪（纯纯币 / 小时）。工作动作结束时按「时薪 × 工作分钟 / 60」结算。
-// 工资只由职业名称估算，不设职业白名单：居民可以自由换工作、写新职业。
+// 公司类型参考：开公司时 AI 可以自由起名和写产品，这里只给方向和参考价。
+export const COMPANY_TYPES = Object.freeze([
+  Object.freeze({ type: '编程工作室', product: '定制网站/小程序/软件', price: 30, keywords: '编程,代码,软件,开发,程序,技术,算法,AI' }),
+  Object.freeze({ type: '摄影工作室', product: '写真/活动跟拍/修图', price: 25, keywords: '摄影,拍照,摄像,相机,星空' }),
+  Object.freeze({ type: '设计工作室', product: '海报/品牌/插画/外观设计', price: 24, keywords: '设计,插画,绘画,画画,美术,艺术' }),
+  Object.freeze({ type: '音乐工作室', product: '写歌/录音/现场演出', price: 22, keywords: '音乐,吉他,钢琴,作曲,歌手,乐队' }),
+  Object.freeze({ type: '写作工作室', product: '文案/专栏/故事/剧本', price: 20, keywords: '写作,撰稿,作家,文案,记者,编辑,小说' }),
+  Object.freeze({ type: '咖啡馆', product: '咖啡/甜点/简餐', price: 18, keywords: '咖啡,烘焙,甜品,厨师,餐饮' }),
+  Object.freeze({ type: '书店', product: '选书/旧书/阅读活动', price: 20, keywords: '书店,图书,阅读,旧书,杂志' }),
+  Object.freeze({ type: '游戏工作室', product: '独立游戏/陪玩/游戏内容', price: 26, keywords: '游戏,电竞,玩家,打游戏' }),
+  Object.freeze({ type: '运动工作室', product: '训练课/陪练/羽毛球/健身', price: 24, keywords: '运动,健身,羽毛球,教练,篮球,瑜伽' }),
+  Object.freeze({ type: '教育工作室', product: '课程/辅导/讲座', price: 28, keywords: '老师,教师,教育,课程,培训,校长' }),
+  Object.freeze({ type: '咨询公司', product: '策划/咨询/管理服务', price: 35, keywords: '创业,商业,公司,管理,老板,咨询' }),
+  Object.freeze({ type: '生活工作室', product: '家政/陪伴/生活服务', price: 14, keywords: '退休,家庭,生活,做饭,养花' })
+]);
+
+export const COMPANY_REFERENCE_GUIDE = COMPANY_TYPES.map(c=>`${c.type} ${c.price} 币/单（${c.product}）`).join('；') +
+  '。定价越高需求越低；居民可以自由定价，但价格太高会没人买。';
+
+export function companyTypeFor(text=''){
+  const s=String(text||'');
+  return COMPANY_TYPES.find(c=>c.keywords.split(',').some(k=>k&&s.includes(k)))||null;
+}
+
+const clampNum=(value,min,max,fallback)=>Math.max(min,Math.min(max,Number.isFinite(Number(value))?Number(value):fallback));
+
+// 定价需求：价格越高，买的人越少；参考价附近需求约 0.9-1.0。
+export function companyDemand(price){
+  const p=clampNum(price,1,300,20);
+  return Math.max(0.25,Math.min(1.3,1.3-p/60));
+}
+
+const companyLevel=c=>clampNum(c?.level,1,5,1);
+const companyReputation=c=>clampNum(c?.reputation,0,100,0);
+
+// 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
+export function companyDailyRevenue(company){
+  const base=4+companyLevel(company)*2+companyReputation(company)*0.05;
+  return Math.max(1,Math.round(base*companyDemand(company?.price)));
+}
+
+// 居民把时间投入自己的公司/项目时的即时项目收入（按分钟折算）。
+export function companyProjectRevenue(company,minutes){
+  const m=clampNum(minutes,1,480,60);
+  const base=4+companyLevel(company)*3+companyReputation(company)*0.06;
+  return Math.max(1,Math.round(base*companyDemand(company?.price)*(m/60)));
+}
+
+// ---- 以下为旧版兼容函数（不再用于发工资；保留给历史数据/旧测试参考） ----
 export function hourlyWage(job) {
   const s = String(job || '').trim();
   if (!s) return 8;
@@ -30,63 +79,21 @@ export function hourlyWage(job) {
   if (/咖啡|店员|收银|服务|厨师|烘焙|侍应|快递|配送/.test(s)) return 12;
   return 10;
 }
+export function isEmployed(job) { return hourlyWage(job) > 0; }
+export const PRICE_LIST = Object.freeze([]);
+export const PRICE_GUIDE = '具体价格由你自己的公司定价决定；居民之间也可以自己谈价格。';
+export function shopForLocation() { return []; }
+export function shopItem() { return null; }
 
-export function isEmployed(job) {
-  return hourlyWage(job) > 0;
-}
-
-// 给玩家商店、AI 价格参考和账本展示用的固定参考商品。
-// 居民仍可以在 AI 决策里自由购买/出售任何自己描述的东西（purchase.item / amount），
-// 这里的目录主要用于玩家购买和价格参考。
-export const PRICE_LIST = Object.freeze([
-  Object.freeze({ id: 'coffee', name: '咖啡', price: 8, place: 'cafe' }),
-  Object.freeze({ id: 'latte', name: '拿铁', price: 12, place: 'cafe' }),
-  Object.freeze({ id: 'cake', name: '蛋糕', price: 14, place: 'cafe' }),
-  Object.freeze({ id: 'cafe-meal', name: '简餐', price: 22, place: 'cafe' }),
-  Object.freeze({ id: 'book', name: '书', price: 28, place: 'bookstore' }),
-  Object.freeze({ id: 'notebook', name: '笔记本', price: 12, place: 'bookstore' }),
-  Object.freeze({ id: 'postcard', name: '明信片', price: 6, place: 'bookstore' }),
-  Object.freeze({ id: 'snack', name: '零食', price: 6, place: 'store' }),
-  Object.freeze({ id: 'drink', name: '饮料', price: 5, place: 'store' }),
-  Object.freeze({ id: 'groceries', name: '食材', price: 10, place: 'store' }),
-  Object.freeze({ id: 'daily', name: '日用品', price: 12, place: 'store' }),
-  Object.freeze({ id: 'gym-pass', name: '单次健身', price: 15, place: 'gym' }),
-  Object.freeze({ id: 'clinic-visit', name: '问诊', price: 30, place: 'clinic' }),
-  Object.freeze({ id: 'medicine', name: '药', price: 18, place: 'clinic' }),
-  Object.freeze({ id: 'class', name: '一节课', price: 15, place: 'school' }),
-  Object.freeze({ id: 'boat', name: '划船', price: 12, place: 'dock' }),
-  Object.freeze({ id: 'fishing', name: '钓鱼', price: 8, place: 'dock' }),
-  Object.freeze({ id: 'flowers', name: '花束', price: 10, place: 'plaza' }),
-  Object.freeze({ id: 'craft', name: '手作小物', price: 12, place: 'plaza' })
-]);
-
-export const PRICE_GUIDE = [
-  '咖啡 8-12 币，蛋糕 14 币，简餐 12-22 币',
-  '书 20-30 币，笔记本 12 币，明信片 6 币',
-  '零食/饮料 5-6 币，食材 10 币，日用品 12 币',
-  '单次健身 15 币，问诊 30 币，药 18 币，一节课 15 币',
-  '划船 12 币，钓鱼 8 币，花束/手作 10-12 币'
-].join('；');
-
-export function shopForLocation(placeId) {
-  return PRICE_LIST.filter((item) => item.place === placeId);
-}
-
-export function shopItem(placeId, itemId) {
-  return PRICE_LIST.find((item) => item.place === placeId && item.id === itemId) || null;
-}
-
-// 居民吃饭/做饭的自动食材/餐费。允许暂时欠钱（余额可为负），由 AI 自己决定要不要去工作。
+// 居民吃饭/做饭的自动食材/餐费；没有固定商店，在家便宜、在外面贵一点。
 export function mealCost(activity, placeId) {
   if (activity === 'cook') return placeId === 'home' ? 4 : 6;
   if (activity !== 'eat') return 0;
-  if (placeId === 'home') return 4;
-  if (placeId === 'cafe') return 12;
-  return 8;
+  return placeId === 'home' ? 4 : 8;
 }
 
 export const TRANSACTION_LABELS = Object.freeze({
-  wage: '工资',
+  wage: '旧工资',
   purchase: '消费',
   meal: '餐费',
   rent: '房租',
@@ -97,19 +104,28 @@ export const TRANSACTION_LABELS = Object.freeze({
   loan: '借款',
   repay: '还款',
   interest: '利息',
-  debt: '赊账'
+  debt: '赊账',
+  'company-revenue': '公司营收',
+  'company-project': '公司项目',
+  'company-sale': '居民购买',
+  'company-invest': '公司投入',
+  'company-setup': '创业投入'
 });
 
 // 全镇经济快照。账本在 world.transactions，余额在居民/玩家身上。
 export function economyStats(world) {
   const residents = world?.residents || [];
   const transactions = Array.isArray(world?.transactions) ? world.transactions : [];
+  const companies = (Array.isArray(world?.companies) ? world.companies : []).filter(c=>c&&c.status!=='closed');
   const residentMoney = residents.reduce((sum, r) => sum + (Number(r.money) || 0), 0);
   const residentSavings = residents.reduce((sum, r) => sum + (Number(r.savings) || 0), 0);
   const residentDebt = residents.reduce((sum, r) => sum + (Number(r.debt) || 0), 0);
-  const totalEarned = transactions.filter((t) => t.type === 'wage').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const totalSpent = transactions.filter((t) => ['purchase', 'meal', 'rent', 'player-buy'].includes(t.type)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const totalGifts = transactions.filter((t) => ['gift', 'player-gift'].includes(t.type)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const sumType = types => transactions.filter(t => types.includes(t.type)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const companyRevenue = sumType(['company-revenue','company-project','company-sale']);
+  const totalEarned = companyRevenue + sumType(['wage']);
+  const totalSpent = sumType(['purchase', 'meal', 'rent', 'player-buy']);
+  const totalGifts = sumType(['gift', 'player-gift']);
+  const totalInvested = sumType(['company-invest','company-setup']);
   const avgMoney = residents.length ? Math.round((residentMoney / residents.length) * 10) / 10 : 0;
   return {
     currency: CURRENCY,
@@ -121,6 +137,11 @@ export function economyStats(world) {
     totalEarned,
     totalSpent,
     totalGifts,
+    totalInvested,
+    companyCount: companies.length,
+    companyRevenue,
+    companySales: transactions.filter(t=>t.type==='company-sale').length,
+    companyAvgPrice: companies.length ? Math.round((companies.reduce((s,c)=>s+(Number(c.price)||0),0)/companies.length)*10)/10 : 0,
     transactionCount: transactions.length
   };
 }

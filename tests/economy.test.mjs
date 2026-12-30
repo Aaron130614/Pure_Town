@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../server/app.mjs';
-import {hourlyWage,isEmployed,mealCost,shopForLocation,shopItem,economyStats,CURRENCY} from '../shared/economy.mjs';
+import {companyDemand,companyDailyRevenue,companyProjectRevenue,mealCost,economyStats,CURRENCY} from '../shared/economy.mjs';
 import {addInterestUnique} from '../shared/life.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 
@@ -48,29 +48,24 @@ async function setup(t,chat){
   return {app,admin,base};
 }
 
-test('经济基础：职业时薪、商店、餐费与初始钱包',()=>{
-  assert.equal(hourlyWage('代码工程师'),28);
-  assert.equal(hourlyWage('摄影师'),20);
-  assert.equal(hourlyWage('无业游民'),0);
-  assert.equal(hourlyWage('咖啡师'),12);
-  assert.equal(hourlyWage('完全自定义的新职业'),10);
-  assert.equal(isEmployed('无业游民'),false);
-  assert.equal(isEmployed('咖啡师'),true);
-  assert.ok(shopForLocation('cafe').some(i=>i.id==='latte'&&i.price===12));
-  assert.equal(shopItem('cafe','latte')?.name,'拿铁');
-  assert.equal(shopItem('cafe','book'),null);
+test('经济基础：公司营收、餐费与初始钱包',()=>{
   assert.equal(mealCost('eat','home'),4);
-  assert.equal(mealCost('eat','cafe'),12);
+  assert.equal(mealCost('eat','cafe'),8);
   assert.equal(mealCost('cook','home'),4);
   assert.equal(mealCost('relax','cafe'),0);
-  const stats=economyStats({residents:[{money:10},{money:30}],transactions:[{type:'wage',amount:5},{type:'meal',amount:2}]});
+  assert.ok(companyDemand(20)>companyDemand(100),'定价越高需求越低');
+  const company={price:20,level:1,reputation:0};
+  assert.ok(companyDailyRevenue(company)>0);
+  assert.ok(companyProjectRevenue(company,120)>companyProjectRevenue(company,60));
+  const stats=economyStats({residents:[{money:10},{money:30}],transactions:[{type:'company-revenue',amount:8},{type:'company-sale',amount:5},{type:'meal',amount:2}],companies:[{status:'active',price:20}]});
   assert.equal(stats.avgMoney,20);
   assert.equal(stats.totalMoney,40);
-  assert.equal(stats.totalEarned,5);
+  assert.equal(stats.totalEarned,13);
   assert.equal(stats.totalSpent,2);
+  assert.equal(stats.companyCount,1);
 });
 
-test('存档迁移：现有居民获得钱包和时薪，玩家镇民已删除，账本为空',async t=>{
+test('存档迁移：现有居民获得钱包、人物主线和开公司想法，玩家镇民已删除',async t=>{
   const chat=(api,{messages})=>({thought:'先看看。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'});
   const {app,admin}=await setup(t,chat);
   const state=await admin('/api/state');
@@ -78,43 +73,46 @@ test('存档迁移：现有居民获得钱包和时薪，玩家镇民已删除�
   assert.equal(state.body.residents.length,6);
   for(const r of state.body.residents){
     assert.equal(r.money,CURRENCY.startingResident);
-    assert.ok(r.wage>0,`${r.name} 应有正时薪`);
+    assert.equal(r.wage,undefined,'不再有固定时薪');
+    assert.ok(r.mainline?.identity,`${r.name} 应有人物主线`);
+    assert.ok(r.companyAmbition,`${r.name} 应有开公司的想法`);
   }
   assert.equal(state.body.player,undefined,'玩家镇民已删除');
   assert.equal(state.body.world.economy.totalMoney,state.body.residents.reduce((s,r)=>s+r.money,0));
   assert.equal(state.body.world.economy.currency.name,'纯纯币');
   assert.equal(state.body.world.economy.transactionCount,0);
-  assert.ok(Array.isArray(state.body.world.economy.prices));
+  assert.ok(Array.isArray(state.body.world.economy.companies));
   assert.equal(app.store.world.residents.every(r=>r.money===CURRENCY.startingResident),true);
 });
 
-test('居民可以自由换工作、按工作分钟拿到工资',async t=>{
+test('居民可以开公司、经营公司赚项目收入（不再有固定工资）',async t=>{
   const chat=(api,{messages})=>{
     const system=messages.find(m=>m.role==='system')?.content||'';
-    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {diary:'今天去工作了。',say:'你好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
-    if(nameOf(messages)==='阿澈')return {thought:'想换份工作试试。',place:'home',activity:'工作',action:'在家接咖啡店的排班单',duration:30,mood:'认真',job:'咖啡师'};
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {diary:'今天开公司。',say:'你好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='阿澈')return {thought:'开自己的设计工作室，并开始做项目。',place:'home',activity:'工作',action:'经营自己的设计工作室，画完客户的海报',duration:60,mood:'专注',company:{action:'found',name:'阿澈的设计工作室',type:'设计工作室',product:'海报与插画',price:24,place:'home'}};
     return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
   };
   const {app,admin}=await setup(t,chat);
   const world=app.store.world;
   const a=world.residents.find(r=>r.name==='阿澈');
-  a.money=100;a.job='无业游民';a.location='home';a.status='idle';a.nextThinkAt=world.clock;
+  a.money=200;a.location='home';a.status='idle';a.action='';a.nextThinkAt=world.clock;
   for(const r of world.residents)if(r.id!==a.id)r.nextThinkAt=world.clock+100000;
   app.engine.setSpeed(4);
   app.engine.setPaused(false);
   await waitFor(async()=>{
     const s=await admin('/api/state');
-    return s.body.residents.find(r=>r.id===a.id)?.job==='咖啡师'&&s.body.residents.find(r=>r.id===a.id)?.money>=106;
+    return s.body.events.some(e=>e.type==='company'&&/项目收入/.test(e.text));
   });
   app.engine.setPaused(true);
   const s=await admin('/api/state');
   const after=s.body.residents.find(r=>r.id===a.id);
-  assert.equal(after.job,'咖啡师');
-  assert.equal(after.wage,12);
-  assert.ok(after.money>=106,`30分钟咖啡师工作应至少赚 6 币，实际 ${after.money}`);
-  assert.ok(s.body.world.economy.transactions.some(t=>t.type==='wage'&&t.to===a.id&&t.amount===6));
-  assert.ok(s.body.events.some(e=>e.type==='job'&&e.text.includes('咖啡师')));
-  assert.ok(s.body.events.some(e=>e.type==='earn'));
+  assert.ok(after.company,'应绑定自己的公司');
+  assert.equal(after.company.type,'设计工作室');
+  assert.ok(after.money>180,`开公司花 20 启动资金，经营项目应回本一部分，实际 ${after.money}`);
+  assert.ok(s.body.world.economy.transactions.some(t=>t.type==='company-setup'&&t.from===a.id));
+  assert.ok(s.body.world.economy.transactions.some(t=>t.type==='company-project'&&t.to===a.id));
+  assert.ok(!s.body.world.economy.transactions.some(t=>t.type==='wage'),'不应再有工资交易');
+  assert.ok(s.body.events.some(e=>e.type==='company'&&/项目收入/.test(e.text)));
 });
 
 test('居民可以自由购买和赠予，钱不够时不会扣款',async t=>{
@@ -339,9 +337,9 @@ test('银行与余额不为负：存款/取款/借款，吃饭不够时转成欠
   assert.equal(afterA.money,60,'阿澈现金剩 60');
   assert.ok(afterA.debt>=0);
   assert.ok(afterB.money>=0,'余额永不为负');
-  assert.equal(afterB.debt,7,'吃饭 12 币、身上 5 币，差额 7 记入欠款');
+  assert.equal(afterB.debt,3,'吃饭 8 币、身上 5 币，差额 3 记入欠款');
   assert.ok(s.body.world.economy.transactions.some(t=>t.type==='deposit'));
   assert.ok(s.body.world.economy.transactions.some(t=>t.type==='debt'));
   assert.ok(s.body.world.economy.residentSavings>=40);
-  assert.ok(s.body.world.economy.residentDebt>=7);
+  assert.ok(s.body.world.economy.residentDebt>=3);
 });

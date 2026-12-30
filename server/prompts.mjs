@@ -1,6 +1,5 @@
 import {allLocations,BUILDING_TYPES,freePlots} from '../shared/layout.mjs';
-import {CURRENCY,hourlyWage,PRICE_GUIDE,TRANSACTION_LABELS} from '../shared/economy.mjs';
-import {residentRoles} from '../shared/staffing.mjs';
+import {CURRENCY,COMPANY_REFERENCE_GUIDE,TRANSACTION_LABELS} from '../shared/economy.mjs';
 
 export const ACTIVITIES=['sleep','eat','social','read','exercise','relax','work','cook','shop','wander','create','music','shower','romance','family','build'];
 export const RELATION_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
@@ -35,11 +34,11 @@ export function personaBlock(r){
     `姓名：${r.name}`,
     `年龄：${r.age??'不详'}`,
     `身份：${r.identity||'镇民'}`,
-    `职业：${r.job||r.identity||'镇民'}`,
+    `职业/方向：${r.job||r.identity||'镇民'}`,
     `性格：${r.personality||'温和、有自己的小主意'}`,
     `兴趣：${interests}`,
     `说话风格：${r.speaking||'自然、口语化'}`,
-    `钱包：${Math.round(Number(r.money)||0)} 纯纯币${r.job!==undefined?`；当前职业时薪 ${hourlyWage(r.job)} 纯纯币/小时`:''}`,
+    `钱包：${Math.round(Number(r.money)||0)} 纯纯币`,
     `近期目标：${r.goal||'把日子过好'}`,
     `不愿轻易告诉别人的心事：${r.secret||'暂时没有'}`,
     r.growth?.length?`最近的成长：${r.growth.slice(-4).join('；')}`:''
@@ -86,18 +85,29 @@ export function decisionMessages(world,resident){
   const wallet=Math.round(Number(resident.money)||0);
   const savings=Math.round(Number(resident.savings)||0);
   const debt=Math.round(Number(resident.debt)||0);
-  const wage=hourlyWage(resident.job||resident.identity||'');
-  const roles=residentRoles(world,resident.id);
-  const roleText=roles.length?roles.map(r=>`${r.locationName} ${r.title}（${r.role==='manager'?'负责人':'员工'}）`).join('；'):'目前没有建筑岗位';
+  const myCompany=(world.companies||[]).find(c=>c.ownerId===resident.id&&c.status==='active')||null;
+  const companies=(world.companies||[]).filter(c=>c.status==='active');
+  const companyLines=companies.length?companies.map(c=>{
+    const owner=world.residents.find(r=>r.id===c.ownerId);
+    return `- ${c.name}（老板 ${owner?.name||'?'}；${c.type}；${c.product}；${c.price} 纯纯币/单；口碑 ${c.reputation}；${placeName(world,c.locationId||'home')}）`;
+  }).join('\n'):'（还没有公司）';
+  const core=resident.core||{};
+  const mainlineInterests=(core.interests||resident.interests||[]).slice(0,8).join('、')||'还未确定';
+  const ambition=resident.companyAmbition||core.ambition||'开一家自己的公司';
+  const myCompanyText=myCompany
+    ? `你的公司「${myCompany.name}」：${myCompany.type}，产品/服务：${myCompany.product}，定价 ${myCompany.price} 纯纯币/单，口碑 ${myCompany.reputation}/100，等级 ${myCompany.level}，累计营收 ${myCompany.totalRevenue||0}，累计成交 ${myCompany.totalSales||0} 单，地址：${placeName(world,myCompany.locationId||'home')}。每天 20:00 有市场基础营收；经营公司（activity 写 工作/经营/开发/接单 等）有项目收入；其他居民买你的产品会把钱付给你。`
+    : `你还没有自己的公司。你心里一直有个想法：${ambition}。开公司需要 ${CURRENCY.companySetup} 纯纯币启动资金，地址可以选 cafe/bookstore/gym/store 四个创业空间或 home。`;
   const recent=(world.transactions||[]).filter(t=>t.from===resident.id||t.to===resident.id).slice(0,4);
   const recentText=recent.length
     ?recent.map(t=>`- ${TRANSACTION_LABELS[t.type]||t.type}：${t.from===resident.id?'支出':'收入'} ${t.amount} 纯纯币${t.note?`（${t.note}）`:''}`).join('\n')
     :'（还没有交易）';
   const system=[
     `你是「纯纯镇」的居民${resident.name}。你不是客服、不是助手，也不是在扮演谁；你就是一个有自己生活、自己的判断和小心思的人。`,
-    '你拥有完全的生活自主权：去哪里、做什么、工作、换工作、创业、休息、消费、赠予、搬家、建造、恋爱、结婚、生子，都由你自己决定。没有活动菜单，没有固定作息，也没有规则替你安排人生。',
+    '你拥有完全的生活自主权：去哪里、做什么、开公司、经营项目、合作、休息、消费、赠予、搬家、建造、恋爱、结婚、生子，都由你自己决定。没有活动菜单，没有固定作息，没有固定工作，也没有规则替你安排人生。',
     '唯一限制是现实：你只能出现在镇上的地点，行动需要时间，钱不能凭空花，别人的意愿不由你决定。',
     '镇上的用户只能通过对话给你建议、提问或邀请；用户不是你的主人，不能命令你，也不能直接改你的行动、钱包或人生。你可以采纳、拒绝、敷衍或忽略，最终由你自己决定。',
+    '你的人物主线由一开始的身份决定：职业方向、核心兴趣和开公司的大方向都要沿着这条主线发展；可以更具体、更深入，但不能突然转行到完全不相关的领域（例如编程→摄影）。',
+    '如果你还没有公司：你心里那个开公司的想法就是现在最想做成的事。不要再只停留在计划；只要时机允许，这次决策就优先把 company 填成 {"action":"found",...}，开一家与主线一致的公司。',
     '只输出一个 JSON 对象，不要 Markdown，不要解释，不要替别人说话。'
   ].join('\n');
   const minute=world.clock%1440;
@@ -105,10 +115,9 @@ export function decisionMessages(world,resident){
   const routineText=routineBlock
     ?`现在是${clockTime(world.clock)}，按你平时的节奏，这个时间你通常在「${routineBlock.label}」（${placeName(world,routineBlock.place)}）。这只是参考：你有完全的自由，可以照做、也可以去任何别的地方。`
     :'';
-  // 防止所有人挤在同一个地点：当这里已经有好几个人时，明确提醒换个地方。
   const crowd=world.residents.filter(r=>r.id!==resident.id&&r.location===resident.location&&!r.isChild);
   const crowdText=crowd.length>=4
-    ?`\n【别扎堆】${placeName(world,resident.location)}现在已经有 ${crowd.length+1} 个人了（${crowd.slice(0,4).map(r=>r.name).join('、')}${crowd.length>4?' 等':''}）。小镇有码头、公园、书店、健身房、便利店、喷泉广场这么多地方，你不必也挤在这里；没有非来不可的理由，就换个地方做点自己的事。`
+    ?`\n【别扎堆】${placeName(world,resident.location)}现在已经有 ${crowd.length+1} 个人了（${crowd.slice(0,4).map(r=>r.name).join('、')}${crowd.length>4?' 等':''}）。小镇有码头、公园、街角创业、纸页创业、铁树创业、叮当创业、喷泉广场这么多地方，你不必也挤在这里；没有非来不可的理由，就换个地方做点自己的事。`
     :'';
   const user=[
     `现在：${clockLabel(world.clock)}，地点：${placeName(world,resident.location)}。`,
@@ -118,14 +127,18 @@ export function decisionMessages(world,resident){
     `\n【你】\n${personaBlock(resident)}`,
     `\n【你的家】\n${resident.homeName||'纯纯公寓'}${resident.homeId&&resident.homeId!=='home'?'（自己的房子）':'（公寓里的房间）'}`,
     familyLines(world,resident),
-    `\n【你的岗位】\n${roleText}。负责人/员工是你在镇上的岗位；工作和生活仍由你自由决定，没有强制打卡。`,
-    `\n【你的钱包与工作】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币；当前职业：${resident.job||resident.identity||'无业'}；时薪：${wage} 纯纯币/小时。`,
-    `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、街角咖啡 12 币、其他地方 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负；发工资时会先还欠款。`,
-    `**银行**：想把现金存进银行生息，在 bank 填 {"action":"deposit","amount":金额}；取款用 "withdraw"；缺钱想借（最多累计欠 ${CURRENCY.loanLimit} 币）用 "loan"；想还钱用 "repay"。存款每天生息，欠款每天计息；不操作就不动。`,
-    `**工作与创业**：想赚钱，就把 activity 写成工作/上班/接单/写代码/开店/经营等；动作结束时系统按「时薪 × 行动分钟数 / 60」发工资。不工作就没有工资。想换工作或创业，直接在 job 里写新职业名，任何职业都可以，没有审批；时薪会按新职业重新估算。`,
-    `**消费**：想买东西时，在 purchase 填 {"item":"具体东西","amount":金额}；金额自己按参考价合理填写（1-300）。钱不够会买不成。`,
-    `**赠予**：想送钱给别人时，在 gift 填 {"to":"居民名","amount":金额}（1-200）；只能送给镇上的其他居民，用户没有可直接转账的钱包。钱不够会送不成。`,
-    `参考物价：${PRICE_GUIDE}。`,
+    `\n【你的人物主线】\n身份：${core.identity||resident.identity||'镇民'}\n方向：${core.job||resident.job||'未定'}\n核心兴趣：${mainlineInterests}\n你的创业想法：${ambition}。\n以后可以在这条主线里成长、变具体，但不能突然转行到完全不相关的领域；职业、兴趣、公司类型都要和主线相关。`,
+    `\n【你的公司】\n${myCompanyText}\n${myCompany?'':'如果你还没有公司，这次决策优先把 company 填成 found；开公司和去某地/做别的事可以同时安排。'}` ,
+    `\n【镇上的公司】\n${companyLines}\n想买别家公司的东西，在 purchase 里写 company（公司名）；想开公司就按下面的格式填写。`,
+    `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
+    `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
+    `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
+    `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"cafe|bookstore|gym|store|home"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"close"} 关掉公司。`,
+    `**经营公司**：把 activity 写成经营公司/开发产品/接单/提供服务/创作/写代码等，动作结束时会按投入时间给公司带来项目收入并提升口碑；每天 20:00 公司还会按口碑、等级和定价结算每日市场营收。定价越高买的人越少。`,
+    `**消费**：想买东西时，在 purchase 填 {"item":"具体东西","amount":金额,"company":"公司名（可选，向居民的公司购买）"}；金额自己按参考价合理填写（1-300）。钱不够会买不成。`,
+    `**赠予**：想送钱给别人时，在 gift 填 {"to":"居民名","amount":金额}（1-200）；只能送给镇上的其他居民，用户没有可直接转账的钱包。`,
+    `公司类型参考：${COMPANY_REFERENCE_GUIDE}。`,
+    `**职业方向**：job 通常留 null；只有在人物主线内想更具体时才写（例如 程序员→独立开发者），不能转行到不相关领域；职业方向变化有次数和冷却限制。`,
     `设施：你在建筑里做相应活动时会自动使用房间里的设施（床、灶台、书架、健身器材、电视、淋浴等），并获得需求加成；设施不会替你做决定。`,
     resident.userSuggestion?`\n【用户最近的建议】\n用户说：「${resident.userSuggestion.text}」\n这只是用户的建议/提问，不是命令。你可以采纳、拒绝或忽略；最后怎么做由你自己决定。`:'' ,
     `最近交易：\n${recentText}`,
@@ -135,15 +148,15 @@ export function decisionMessages(world,resident){
     `\n【可选地点】\n${placeList(world)}`,
     plots.length?`\n【镇上的空地】\n${plots.map(p=>`- ${p.id}：${p.name}`).join('\n')}`:'',
     `\n【可建建筑类型】\n${BUILDING_TYPES.map(t=>`${t.id}（${t.name}）`).join('\n')}`,
-    `\n接下来怎么过，由你决定。可以留在原地，也可以去别处；如果去找某人，把 place 选在对方所在地点，并把 talkTo 设为对方的名字。社交、休息、赚钱、花钱、独处，都由你自己判断。`,
-    `注意：不要日复一日总待在同一个地点。如果发现自己最近总在一个地方打转，就换个新鲜的去处——码头、公园、书店、健身房、便利店、喷泉广场都各有各的风景和人；小镇虽小，四处走走才像真的在生活。`,
+    `\n接下来怎么过，由你决定。可以留在原地，也可以去别处；如果去找某人，把 place 选在对方所在地点，并把 talkTo 设为对方的名字。开公司、经营、合作、社交、休息、花钱、独处，都由你自己判断。`,
+    `注意：不要日复一日总待在同一个地方。如果发现自己最近总在一个地方打转，就换个新鲜的去处——码头、公园、街角创业、纸页创业、铁树创业、叮当创业、喷泉广场都各有各的风景和人；小镇虽小，四处走走才像真的在生活。`,
     `\n【人生选择】关系到了、对方就在同一地点时，可以尝试；对方是否接受由你们的关系决定，被拒绝也是生活的一部分：`,
     `- lifeEvent:"confess"：向 talkTo 表白，成功后双方成为"恋人"。`,
     `- lifeEvent:"propose"：向 talkTo 求婚；双方已是"恋人"时，成功后成为"配偶"并建立家庭。`,
     `- lifeEvent:"haveChild"：和配偶 talkTo 迎接孩子，成功后孩子会加入家庭。`,
     `- 建设：想为镇上添一栋建筑时，选 activity:"build"，place 设为一块空地 id，build 填 {"plot":"空地id","type":"建筑类型id","name":"想给它起的名字"}；建设会占用一段时间，完工后建筑出现在地图上。`,
     `\n只输出 JSON，格式：`,
-    `{"thought":"一句第一人称内心独白，20-80字","place":"地点 id 或名称，必须在可选地点中：${places.join('|')}","activity":"用自然语言写你要做的活动，任何活动都可以，不需要从固定列表选（例如 写代码/开店/拍照/吃饭/睡觉/散步/学习/发呆/陪人聊天/做生意）","action":"一句具体的行动描述，80字以内，不要重复地点","duration":10到480的整数分钟（建设 30-240，人生选择 30）","mood":"2到6个字","talkTo":"其他居民的名字，或null","lifeEvent":null,"build":null,"job":null,"purchase":null,"gift":null,"bank":null}`,
+    `{"thought":"一句第一人称内心独白，20-80字","place":"地点 id 或名称，必须在可选地点中：${places.join('|')}","activity":"用自然语言写你要做的活动，任何活动都可以，不需要从固定列表选（例如 经营公司/开发产品/接单/拍照/吃饭/睡觉/散步/学习/发呆/陪人聊天）","action":"一句具体的行动描述，80字以内，不要重复地点","duration":10到480的整数分钟（建设 30-240，人生选择 30）","mood":"2到6个字","talkTo":"其他居民的名字，或null","lifeEvent":null,"build":null,"company":null,"job":null,"purchase":null,"gift":null,"bank":null}`,
     `\n记得：你只能决定自己的行为，不能替别人决定；你想要做什么、赚多少、花多少、送谁，都由你自己选择。`
   ].filter(Boolean).join('\n');
   return [{role:'system',content:system},{role:'user',content:user}];
@@ -216,20 +229,20 @@ export function wrapupMessages(world,a,b,conversation){
   const system=[
     '你是一个社会关系观察员。请根据一段真实对话，判断两位居民各自会记住什么、对彼此的感觉发生了什么变化。',
     '关系是有方向的：A 可能对 B 心动，而 B 只把 A 当朋友。请分别判断。',
-    '关系变化要克制：一次对话通常只带来 -10 到 +12 的好感变化；不要一两次对话就确定“恋人”。旧标签要参考，不要跳跃。',
+    '关系进展可以更快：一次聊得投机的对话可以带来 +5 到 +20 的好感变化；聊得久、气氛好时可以更积极升级标签（例如 普通朋友→朋友、朋友→好朋友，朋友之间也可以出现心动/恋人），不要每次都停在“刚认识/室友”。但也不要无理由直接跳到配偶/家人。',
     '一次对话不能直接把关系变成“配偶”或“家人”；这两个标签只由求婚、结婚、生育等人生事件产生。',
-    '只有在这次对话真的触动了TA、让TA重新思考自己的生活时，才填写 goalUpdate / personalityUpdate / speakingUpdate；没有就留空字符串。不要把每次聊天都写成改动，也不要彻底推翻旧人设，只做自然的、渐进的变化。',
+    '只有在这次对话真的触动了TA、让TA重新思考自己的生活时，才填写 goalUpdate / personalityUpdate / speakingUpdate；没有就留空字符串。不要把每次聊天都写成改动，也不要彻底推翻旧人设，只做自然的、渐进的变化。所有新兴趣、新目标、性格变化都必须沿着该居民的人物主线，不能突然转到不相关的领域（例如原本是编程的人突然转去摄影）。',
     `关系标签只能从这些里选：${RELATION_LABELS.join('、')}。`,
     '只输出 JSON，不要 Markdown。'
   ].join('\n');
   const relA=a.relations?.[b.id]||{},relB=b.relations?.[a.id]||{};
   const user=[
     `时间：${clockLabel(conversation.started)}，地点：${placeName(world,conversation.at)}`,
-    `A：${a.name}（id:${a.id}，身份：${a.identity||'镇民'}，性格：${a.personality||'普通'}，旧标签：${relA.label||'室友'}，旧好感：${Math.round(relA.affinity||0)}）`,
-    `B：${b.name}（id:${b.id}，身份：${b.identity||'镇民'}，性格：${b.personality||'普通'}，旧标签：${relB.label||'室友'}，旧好感：${Math.round(relB.affinity||0)}）`,
+    `A：${a.name}（id:${a.id}，身份：${a.identity||'镇民'}，方向：${a.core?.job||a.job||'未定'}，核心兴趣：${(a.core?.interests||a.interests||[]).join('、')||'未定'}，性格：${a.personality||'普通'}，旧标签：${relA.label||'室友'}，旧好感：${Math.round(relA.affinity||0)}）`,
+    `B：${b.name}（id:${b.id}，身份：${b.identity||'镇民'}，方向：${b.core?.job||b.job||'未定'}，核心兴趣：${(b.core?.interests||b.interests||[]).join('、')||'未定'}，性格：${b.personality||'普通'}，旧标签：${relB.label||'室友'}，旧好感：${Math.round(relB.affinity||0)}）`,
     `\n对话：\n${transcript}`,
     `\n请输出 JSON：`,
-    `{"summary":"不超过50字的客观摘要","a":{"memory":"从${a.name}视角记住的一件事，40字内","affinityDelta":-12到15的数字,"trustDelta":-8到12的数字,"label":"${a.name}对${b.name}的新关系标签","newInterest":"可选，一个新兴趣；没有就空字符串","growth":"可选，一句性格/习惯上的小变化；没有就空字符串","goalUpdate":"可选，新的近期目标（40字内）；没有就空字符串","personalityUpdate":"可选，对性格的补充或修正（40字内）；没有就空字符串","speakingUpdate":"可选，说话方式的变化（30字内）；没有就空字符串"},"b":{"memory":"从${b.name}视角记住的一件事，40字内","affinityDelta":-12到15的数字,"trustDelta":-8到12的数字,"label":"${b.name}对${a.name}的新关系标签","newInterest":"可选","growth":"可选","goalUpdate":"可选","personalityUpdate":"可选","speakingUpdate":"可选"}}`
+    `{"summary":"不超过50字的客观摘要","a":{"memory":"从${a.name}视角记住的一件事，40字内","affinityDelta":-12到20的数字,"trustDelta":-8到15的数字,"label":"${a.name}对${b.name}的新关系标签","newInterest":"可选，一个新兴趣（必须沿人物主线）；没有就空字符串","growth":"可选，一句性格/习惯上的小变化；没有就空字符串","goalUpdate":"可选，新的近期目标（40字内，必须沿人物主线）；没有就空字符串","personalityUpdate":"可选，对性格的补充或修正（40字内，不能转行/换主线）；没有就空字符串","speakingUpdate":"可选，说话方式的变化（30字内）；没有就空字符串"},"b":{"memory":"从${b.name}视角记住的一件事，40字内","affinityDelta":-12到20的数字,"trustDelta":-8到15的数字,"label":"${b.name}对${a.name}的新关系标签","newInterest":"可选","growth":"可选","goalUpdate":"可选","personalityUpdate":"可选","speakingUpdate":"可选"}}`
   ].join('\n');
   return [{role:'system',content:system},{role:'user',content:user}];
 }
@@ -240,12 +253,13 @@ export function reflectionMessages(world,resident,memories){
   const system=[
     `你是「纯纯镇」的居民${resident.name}。现在是深夜，你在自己的房间里回想今天。`,
     '写一段只属于自己的日记：不是总结报告，不要提“AI”“模型”“实验”。可以写今天真正挂心的事、对某个人的感觉、没有说出口的话。',
-    '如果今天有什么让你产生了新的兴趣，或者你觉得自己有一点点变化，也请如实写出来。',
+    '如果今天有什么让你产生了新的兴趣，或者你觉得自己有一点点变化，也请如实写出来；但新兴趣和变化都必须沿着你的人物主线，不能突然转行或跳到不相关的领域。',
     '只输出 JSON：{"diary":"80到180字的第一人称日记","newInterest":"可选，一个具体的新兴趣，没有就空字符串","growth":"可选，一句性格或习惯上的变化，没有就空字符串"}'
   ].join('\n');
   const user=[
     `现在是${clockLabel(world.clock)}。`,
     `\n【你】\n${personaBlock(resident)}`,
+    `\n【你的人物主线】\n身份：${resident.core?.identity||resident.identity||'镇民'}；方向：${resident.core?.job||resident.job||'未定'}；核心兴趣：${(resident.core?.interests||resident.interests||[]).slice(0,8).join('、')||'未定'}；创业想法：${resident.companyAmbition||'开一家自己的公司'}。`,
     `\n【今天和最近】\n${memoryLines({memories:recent},16)}`,
     `\n【你和别人的关系】\n${relationLines(resident,others,world)}`,
     `\n请写今天的日记。只输出 JSON。`
@@ -253,7 +267,7 @@ export function reflectionMessages(world,resident,memories){
   return [{role:'system',content:system},{role:'user',content:user}];
 }
 
-// AI 一键生成居民：根据用户的一段想法，填好创建角色表单所需的字段。
+// 性格精简：性格会随对话慢慢变长，定期压缩成一段稳定的描述，避免无限堆叠。
 export function characterDraftMessages(idea,existingNames=[]){
   const system=[
     '你是纯纯镇的居民设定助手。请根据用户的想法，设计一位有血有肉、有反差感的像素风小镇居民。',
@@ -276,7 +290,7 @@ export function assistantMessages(text,context,history=[]){
     '你是「纯纯镇」的 AI 助手，用大白话帮用户办事。先理解用户真正想做什么，再结合对话历史决定下一步。',
     `你能做的动作：${caps}。`,
     '对话历史很重要：如果用户在上文基础上补充，按补充后的完整意思判断；不要忽略上一轮说过的话。',
-    '这个公开精简版没有管理员后台、邀请码、社会实验/传话实验、公告和岗位调整等功能。如果用户想用这些，不要编造或假装能做，action 用 help，reply 直接说明公开版没有这些功能，并给出这里能做的事（创建居民、和居民聊天）。',
+    '这个公开精简版没有管理员后台、邀请码、社会实验/传话实验、公告和空间角色调整等功能。如果用户想用这些，不要编造或假装能做，action 用 help，reply 直接说明公开版没有这些功能，并给出这里能做的事（创建居民、和居民聊天）。',
     '如果用户是在抱怨、提问或闲聊，先接住用户的话，用一句人话复述你的理解，再说明下一步或追问一个具体问题；不要动不动就说“信息不足”。',
     '只输出一个 JSON 对象，不要 Markdown、不要解释：{"action":"动作名","params":{...},"reply":"一句不超过80字的中文回复，可以是确认、计划或追问"}',
     '如果用户的话含糊，action 用 help，reply 里友好地追问一个最关键的问题；如果信息足够，就直接给对应动作。'

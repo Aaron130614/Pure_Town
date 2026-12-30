@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Store} from '../server/store.mjs';
+import {Engine} from '../server/engine.mjs';
+import {mainlineRelated} from '../shared/life.mjs';
+
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const waitFor=async(fn,timeout=12000)=>{
+  const start=Date.now();
+  while(Date.now()-start<timeout){
+    if(await fn())return true;
+    await sleep(100);
+  }
+  throw new Error('等待超时');
+};
+const API={endpoint:'http://mock.local/v1/chat/completions',model:'mock',key:'',style:'openai',timeout:5000};
+const nameOf=messages=>(messages.find(m=>m.role==='system')?.content||'').match(/居民(.+?)。/)?.[1]||'';
+
+function makeStore(t){
+  const dir=mkdtempSync(join(tmpdir(),'puretown-companies-'));
+  const store=new Store(dir,{PURETOWN_API_BASE:'http://mock.local/v1',PURETOWN_API_MODEL:'mock',PURETOWN_SECRET:'test-secret-for-company-test'});
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  return store;
+}
+
+test('人物主线：旧存档里跑偏的居民回到初始身份，并获得开公司的想法',async t=>{
+  const store=makeStore(t);
+  const chat=async()=>({thought:'先看看。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'});
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const a=store.world.residents.find(r=>r.name==='阿澈');
+  // 模拟旧存档：一个本来擅长编程的人，被一路带成了咖啡师和摄影爱好者。
+  a.identity='擅长编程，但没找到喜欢自己的公司';
+  a.job='街角咖啡师';
+  a.interests=['摄影','拍摄星空'];
+  a.goal='今晚拍星空';
+  a.personality='外向，最近迷上了摄影';
+  a.selfChanges=[];
+  delete a.core;
+  delete a.companyAmbition;
+  const engine2=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine2.stop());
+  assert.equal(a.job,'程序员','应回到编程主线');
+  assert.ok(a.interests.includes('编程'));
+  assert.ok(!a.interests.includes('摄影'),'跑偏的摄影兴趣应被清掉');
+  assert.ok(/编程工作室/.test(a.companyAmbition||''),'应获得与主线一致的开公司想法');
+  assert.equal(a.core?.field||a.core?.fields?.[0],'编程');
+  assert.ok(String(a.personality).includes('代码'));
+});
+
+test('主线约束：AI 不能突然转行或开不相关的公司，但可以开主线内的公司',async t=>{
+  const store=makeStore(t);
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'你好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='阿澈')return {thought:'我想改行做摄影。',place:'home',activity:'工作',action:'试着拍一组照片',duration:20,mood:'认真',job:'摄影师',company:{action:'found',name:'光影摄影',type:'摄影工作室',product:'写真',price:25,place:'cafe'}};
+    if(nameOf(messages)==='小满')return {thought:'我想开自己的咖啡馆。',place:'home',activity:'工作',action:'筹备自己的咖啡馆',duration:20,mood:'兴奋',company:{action:'found',name:'小满的咖啡馆',type:'咖啡馆',product:'咖啡与甜点',price:18,place:'cafe'}};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const a=world.residents.find(r=>r.name==='阿澈');
+  const b=world.residents.find(r=>r.name==='小满');
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  a.nextThinkAt=world.clock;
+  b.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>world.companies.some(c=>c.ownerId===b.id)&&a.activity==='work'&&b.activity==='work');
+  engine.stop();
+  assert.equal(world.companies.some(c=>c.ownerId===a.id),false,'设计主线不能突然开摄影公司');
+  assert.equal(a.job,'插画师','设计主线不能突然转行成摄影师');
+  assert.equal(world.companies.find(c=>c.ownerId===b.id)?.type,'咖啡馆','咖啡师开咖啡馆属于主线内');
+  assert.equal(world.events.some(e=>e.type==='job'&&e.actorIds?.includes(a.id)),false);
+  // 纯函数边界。
+  const core={fields:['编程'],identity:'程序员',job:'程序员',interests:['编程','写代码'],goal:'开编程工作室',companyType:'编程工作室',product:'软件',ambition:'开编程工作室'};
+  assert.equal(mainlineRelated(core,'摄影师'),false);
+  assert.equal(mainlineRelated(core,'独立开发者'),true);
+  assert.equal(mainlineRelated(core,'开一家编程工作室'),true);
+});
+
+test('模型明确说要开公司但漏填 company 字段时，会按人物主线自动落地',async t=>{
+  const store=makeStore(t);
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'你好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='小满')return {thought:'我想开自己的咖啡馆。',place:'cafe',activity:'创业',action:'筹备开一家自己的咖啡馆',duration:20,mood:'兴奋'};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const b=world.residents.find(r=>r.name==='小满');
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  b.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>world.companies.some(c=>c.ownerId===b.id));
+  engine.stop();
+  const company=world.companies.find(c=>c.ownerId===b.id);
+  assert.equal(company.type,'咖啡馆');
+  assert.match(company.name,/小满的咖啡馆/);
+});
+
+test('关系进展加快，且对话带来的兴趣/目标/性格变化不能越过人物主线',async t=>{
+  const store=makeStore(t);
+  let mode='chat';
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')){
+      return {summary:'阿澈和小满聊了摄影和画画的事。',a:{memory:'我们聊了很久。',affinityDelta:0,trustDelta:0,label:'室友',newInterest:'摄影',growth:'',goalUpdate:'转行当摄影师',personalityUpdate:'开始迷上摄影',speakingUpdate:''},b:{memory:'我们聊了很久。',affinityDelta:0,trustDelta:0,label:'室友',newInterest:'',growth:'',goalUpdate:'',personalityUpdate:'',speakingUpdate:''}};
+    }
+    if(system.includes('面对面说话'))return {say:mode==='chat'?'你好，今天过得怎么样？':'嗯。',end:false};
+    if(nameOf(messages)==='阿澈')return {thought:'想和小满聊聊。',place:'home',activity:'social',action:'去和小满聊天',duration:30,mood:'期待',talkTo:'小满'};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const a=world.residents.find(r=>r.name==='阿澈');
+  const b=world.residents.find(r=>r.name==='小满');
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  a.relations[b.id]={label:'室友',affinity:33,trust:20};
+  b.relations[a.id]={label:'室友',affinity:33,trust:20};
+  a.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>a.relations[b.id]?.label==='朋友'&&a.relations[b.id]?.affinity>=36,20000);
+  engine.stop();
+  assert.ok(a.relations[b.id].affinity>=36,'一次聊天至少有基础好感 +3');
+  assert.equal(a.relations[b.id].label,'朋友','好感达到 35 后自动从室友升级为朋友');
+  assert.ok(!a.interests.includes('摄影'),'专业主线外的兴趣不能加进来');
+  assert.ok(!String(a.goal).includes('摄影师'),'目标不能被改成转行摄影');
+  assert.ok(!String(a.personality).includes('摄影'),'性格里不能突然出现摄影主线');
+});

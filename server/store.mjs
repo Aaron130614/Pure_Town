@@ -47,6 +47,7 @@ export function emptyWorld(){
     families:[],
     staffing:{},
     transactions:[],
+    companies:[],
     playerChats:{}
   };
 }
@@ -93,6 +94,7 @@ export class Store{
     this.world.playerChats??={};
     this.world.staffing??={};
     this.world.transactions??=[];
+    this.world.companies??=[];
     if(this.world.player)delete this.world.player;
     this.saveDb();
     this.saveWorld();

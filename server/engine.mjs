@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,routePointsIn,plotById} from '../shared/layout.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
-import {routineFor,nextChildName,addInterestUnique,compactPersonalityText} from '../shared/life.mjs';
+import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,careerPresetFor,careerFamilies,mainlineRelated,mainlineDriftAllowed,companyAmbitionFor} from '../shared/life.mjs';
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
 import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
-import {CURRENCY,hourlyWage,mealCost} from '../shared/economy.mjs';
+import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 
@@ -135,6 +135,7 @@ export class Engine{
     this.world.families??=[];
     this.world.playerChats??={};
     this.world.transactions??=[];
+    this.world.companies??=[];
     // v6: 删除玩家镇民。旧存档里的聊天记录保留为“用户”对话，用户关系保留。
     if(this.world.player){
       for(const chat of Object.values(this.world.playerChats||{})){
@@ -167,9 +168,201 @@ export class Engine{
       if(!Number.isFinite(res.lastRentDay)){res.lastRentDay=nowDay-(nowMinute>=360?0:1);changed=true}
       if(res.userSuggestion===undefined){res.userSuggestion=null;changed=true}
       if(res.lastFacility===undefined){res.lastFacility=null;changed=true}
+      // v8：人物主线（初始身份/方向）与开公司想法。旧档第一次加载时，若身份能匹配预设，
+      // 就把跑偏的职业/兴趣/性格/目标拉回主线；新居民保留用户填写的设计。
+      if(!res.core||typeof res.core!=='object'){
+        this.#initMainline(res,!res.isChild);
+        changed=true;
+      }else{
+        if(!res.companyAmbition){res.companyAmbition=res.core.ambition||companyAmbitionFor(res);changed=true}
+        if(res.jobChanges===undefined){res.jobChanges=0;changed=true}
+        if(res.lastJobChangeAt===undefined){res.lastJobChangeAt=0;changed=true}
+      }
+      // 主线修复时，旧记忆/日记里属于其他职业主线的内容也会被清理，避免模型被旧目标带跑。
+      if(!res.mainlineClean){
+        this.#cleanLegacyMainline(res);
+        changed=true;
+      }
+      if(res.companyId===undefined){res.companyId=null;changed=true}
+    }
+    // 规范化公司数据；关掉的公司不应继续占着居民的 companyId。
+    this.world.companies=Array.isArray(this.world.companies)?this.world.companies:[];
+    for(const company of this.world.companies){
+      if(!company||typeof company!=='object')continue;
+      if(!company.id)company.id=randomUUID();
+      if(company.status!=='closed')company.status='active';
+      company.reputation=clamp(Number(company.reputation)||0,0,100);
+      company.level=clamp(Number(company.level)||1,1,5);
+      company.price=clamp(Number(company.price)||20,1,300);
+      company.capital=Number(company.capital)||0;
+      company.totalRevenue=Number(company.totalRevenue)||0;
+      company.totalSales=Number(company.totalSales)||0;
+    }
+    for(const res of this.world.residents||[]){
+      if(!res.companyId)continue;
+      const company=this.world.companies.find(c=>c.id===res.companyId&&c.status==='active'&&c.ownerId===res.id);
+      if(!company)res.companyId=null;
     }
     ensureStaffing(this.world);
     if(changed)this.#touch();
+  }
+  // 人物主线：初始身份决定职业方向、核心兴趣和开公司的大方向。
+  #initMainline(res,legacy=false){
+    const identity=String(res.identity||res.name||'镇民');
+    const preset=careerPresetFor(identity);
+    if(legacy&&preset){
+      const core={identity,job:preset.job,fields:[preset.field],interests:preset.interests.slice(),goal:preset.goal,companyType:preset.companyType,product:preset.product,ambition:preset.ambition};
+      res.job=preset.job;
+      res.interests=preset.interests.slice();
+      res.goal=preset.goal;
+      res.personality=preset.personality;
+      res.selfChanges=[];
+      res.growth=[];
+      res.lastSelfChangeAt=0;
+      res.lastPersonalityCompactAt=0;
+      res.core=core;
+      res.companyAmbition=preset.ambition;
+      res.jobChanges=0;
+      res.lastJobChangeAt=0;
+      res.mainlineClean=false;
+      return core;
+    }
+    const fallback=preset||careerPresetFor(res.job||'')||careerPresetFor((res.interests||[]).join(' '));
+    const fields=careerFamilies([identity,res.job||'',...(res.interests||[])].join(' '));
+    const job=String(res.job||fallback?.job||identity);
+    const core={
+      identity,job,fields,
+      interests:(res.interests||[]).slice(),
+      goal:String(res.goal||''),
+      companyType:fallback?.companyType||companyTypeFor([identity,job,...(res.interests||[])].join(' '))?.type||'',
+      product:fallback?.product||'',
+      ambition:companyAmbitionFor({...res,job})
+    };
+    res.core=core;
+    res.companyAmbition=res.companyAmbition||core.ambition;
+    res.jobChanges??=0;
+    res.lastJobChangeAt??=0;
+    res.mainlineClean=true;
+    return core;
+  }
+  #cleanLegacyMainline(res){
+    if(res.isChild||res.mainlineClean)return false;
+    const preset=careerPresetFor(res.identity||'');
+    if(!preset){res.mainlineClean=true;return true;}
+    const core=this.#coreOf(res);
+    if(!Array.isArray(core.fields)||!core.fields.includes(preset.field)){res.mainlineClean=true;return true;}
+    const keep=m=>mainlineDriftAllowed(core,m?.text||'');
+    res.memories=(res.memories||[]).filter(keep);
+    res.diary=(res.diary||[]).filter(keep);
+    res.growth=[];
+    res.selfChanges=[];
+    res.action='刚整理好自己的方向，准备重新开始';
+    res.lastAction='';
+    res.thought='';
+    res.status='idle';
+    res.activity=null;
+    res.moving=null;
+    res.plan=null;
+    res.chatId=null;
+    res.actionUntil=null;
+    res.actionPay=null;
+    res.error='';
+    res.nextThinkAt=this.world.clock;
+    this.#addMemory(res,`我决定回到自己的主线：${preset.job}。${preset.ambition}。`,'life',7);
+    res.mainlineClean=true;
+    return true;
+  }
+  #coreOf(res){return res.core||this.#initMainline(res,false)}
+  #mainlineOK(res,text){return mainlineRelated(this.#coreOf(res),text)}
+  #interestAllowed(res,text){return mainlineDriftAllowed(this.#coreOf(res),text)}
+  #goalAllowed(res,text){return mainlineDriftAllowed(this.#coreOf(res),text)}
+  #jobAllowed(res,newJob){
+    if(!newJob||newJob===res.job)return false;
+    if((res.jobChanges||0)>=2)return false;
+    if(this.world.clock-(res.lastJobChangeAt??-99999)<7*1440)return false;
+    return this.#mainlineOK(res,newJob);
+  }
+  #companyAllowed(res,type,product){
+    const core=this.#coreOf(res);
+    return mainlineRelated(core,[type,product].filter(Boolean).join(' '));
+  }
+  #refreshCompanyLevel(company){
+    const target=Math.max(1,Math.min(5,1+Math.floor((Number(company.totalRevenue)||0)/120)));
+    if(target>company.level)company.level=target;
+  }
+  #companyOf(ownerId){return (this.world.companies||[]).find(c=>c.ownerId===ownerId&&c.status==='active')||null}
+  #companyById(id){return (this.world.companies||[]).find(c=>c.id===id&&c.status==='active')||null}
+  #companyByRef(ref){
+    const key=String(ref||'').trim();
+    if(!key)return null;
+    return (this.world.companies||[]).find(c=>c.status==='active'&&(c.id===key||c.name===key||c.name.includes(key)||key.includes(c.name)))||null;
+  }
+  #createCompany(res,data){
+    if(res.isChild)return null;
+    if(this.#companyOf(res.id))return null;
+    const preset=careerPresetFor(res.identity||'')||careerPresetFor(res.job||'');
+    const fallbackType=preset?.companyType||companyTypeFor([res.identity,res.job,...(res.interests||[])].join(' '))?.type||`${res.job||res.identity||'自己'}工作室`;
+    const name=cleanText(data.name,24)||`${res.name}的${fallbackType}`;
+    const type=cleanText(data.type,24)||fallbackType;
+    const product=cleanText(data.product,60)||preset?.product||'自己的产品/服务';
+    const price=clamp(Math.round(Number(data.price)||preset?.price||20),1,300);
+    if(!this.#companyAllowed(res,type,product))return null;
+    const placeRaw=cleanText(String(data.place||data.location||''),20);
+    const place=['home','cafe','bookstore','gym','store'].includes(placeRaw)?placeRaw:'home';
+    this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
+    const company={
+      id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
+      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,
+      foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
+    };
+    this.world.companies??=[];
+    this.world.companies.unshift(company);
+    res.companyId=company.id;
+    this.#recordEvent('company',`${res.name} 开了一家自己的公司「${name}」（${type}，定价 ${price} 币）。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我开了自己的公司「${name}」，主要做${product}。`,'work',8,[]);
+    this.#touch();
+    return company;
+  }
+  // 兜底：模型明确说“开公司/开店/创业/筹备工作室”但漏填 company 字段时，按人物主线自动落地一家公司。
+  #autoFoundFromPlan(res,plan){
+    if(res.isChild||this.#companyOf(res.id))return null;
+    const text=[plan.activity,plan.action].filter(Boolean).join(' ');
+    if(!/开公司|开一家|创业|开工作室|开咖啡馆|开书店|开健身房|开小店|开店|创办|成立公司|注册公司/.test(text))return null;
+    const preset=careerPresetFor(res.identity||'')||careerPresetFor(res.job||'');
+    const type=preset?.companyType||companyTypeFor([res.identity,res.job,...(res.interests||[])].join(' '))?.type||`${res.job||'自己'}工作室`;
+    const product=preset?.product||'自己的产品/服务';
+    const name=`${res.name}的${type}`;
+    const place=['home','cafe','bookstore','gym','store'].includes(plan.place)?plan.place:'home';
+    return this.#createCompany(res,{name,type,product,place});
+  }
+  #applyCompanyPlan(res,plan){
+    if(!plan||res.isChild)return;
+    const action=plan.action||'found';
+    if(action==='found'){this.#createCompany(res,plan);return;}
+    const company=this.#companyOf(res.id);
+    if(!company)return;
+    if(action==='invest'){
+      const amount=clamp(Math.round(Number(plan.amount)||0),5,200);
+      if(amount>0){
+        this.#charge(res,amount,'company-invest',`给「${company.name}」投入`,company.locationId);
+        company.capital=(Number(company.capital)||0)+amount;
+        company.reputation=clamp((Number(company.reputation)||0)+Math.round(amount*0.6),0,100);
+        this.#refreshCompanyLevel(company);
+        this.#recordEvent('company',`${res.name} 给「${company.name}」投入 ${amount} 纯纯币，口碑提升到 ${company.reputation}。`,{actorIds:[res.id]});
+        this.#addMemory(res,`我给自己的公司「${company.name}」投了${amount}纯纯币。`,'work',4);
+      }
+    }else if(action==='reprice'){
+      const price=clamp(Math.round(Number(plan.price)||0),1,300);
+      if(price!==company.price){
+        company.price=price;
+        this.#recordEvent('company',`${res.name} 把「${company.name}」的定价调整为 ${price} 纯纯币。`,{actorIds:[res.id]});
+      }
+    }else if(action==='close'){
+      company.status='closed';company.closedClock=this.world.clock;res.companyId=null;
+      this.#recordEvent('company',`${res.name} 关掉了自己的公司「${company.name}」。`,{actorIds:[res.id]});
+      this.#addMemory(res,`我关掉了自己的公司「${company.name}」。`,'work',5,[]);
+    }
+    this.#touch();
   }
   #recoverInterrupted(){
     let changed=false;
@@ -296,8 +489,9 @@ export class Engine{
       needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
       growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
       money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,
-      userSuggestion:null,lastFacility:null
+      userSuggestion:null,lastFacility:null,companyId:null
     };
+    this.#initMainline(res,false);
     this.world.residents.push(res);
     this.#relationsForNew(res);
     ensureStaffing(this.world);
@@ -312,8 +506,23 @@ export class Engine{
     if(!user||!res)throw new Error('角色不存在');
     if(res.ownerId!==userId)throw Object.assign(new Error('只能修改自己的角色'),{status:403});
     const data=this.#validateResidentInput(input,res);
+    const designChanged=!!input&&typeof input==='object'&&['identity','job','interests','goal'].some(k=>Object.prototype.hasOwnProperty.call(input,k));
     const oldName=res.name,oldJob=res.job,oldIdentity=res.identity;
     Object.assign(res,data);
+    if(designChanged){
+      const preset=careerPresetFor(res.identity||'');
+      const fields=careerFamilies([res.identity,res.job||'',...(res.interests||[])].join(' '));
+      res.core={
+        identity:res.identity||'',job:res.job||'',fields,
+        interests:(res.interests||[]).slice(),goal:String(res.goal||''),
+        companyType:preset?.companyType||res.core?.companyType||'',
+        product:preset?.product||res.core?.product||'',
+        ambition:companyAmbitionFor(res)
+      };
+      res.companyAmbition=res.core.ambition;
+      res.jobChanges=0;
+      res.lastJobChangeAt=0;
+    }
     if(res.job!==oldJob||res.identity!==oldIdentity)res.routine=routineFor(res);
     if(oldName!==res.name)this.#recordEvent('rename',`${oldName} 改名为 ${res.name}。`,{actorIds:[res.id]});
     this.#touch();
@@ -338,6 +547,9 @@ export class Engine{
       }
     }
     this.busy.delete(res.id);
+    for(const company of this.world.companies||[]){
+      if(company.ownerId===res.id&&company.status!=='closed'){company.status='closed';company.closedClock=this.world.clock}
+    }
     this.world.residents=this.world.residents.filter(r=>r.id!==res.id);
     for(const other of this.world.residents)delete other.relations?.[res.id];
     for(const c of this.world.conversations){
@@ -373,11 +585,13 @@ export class Engine{
         mood:demo.mood||'有点新鲜',thought:'',error:'',nextThinkAt:this.world.clock,
         needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
         growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
-        money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null
+        money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,companyId:null
       };
+      this.#initMainline(res,false);
       this.world.residents.push(res);
     }
     this.world.transactions=[];
+    this.world.companies=[];
     ensureStaffing(this.world);
     this.#setRelationsAllRoommates();
     for(const res of this.world.residents)this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
@@ -400,6 +614,7 @@ export class Engine{
     this.world.staffing={};
     this.world.playerChats={};
     this.world.transactions=[];
+    this.world.companies=[];
     this.world.lastError=null;
     this.lastError=null;
     delete this.world.player;
@@ -510,7 +725,7 @@ export class Engine{
       }else res.nextThinkAt=this.world.clock;
     }
     if(res.status==='acting'&&res.actionUntil!=null&&this.world.clock>=res.actionUntil&&!this.busy.has(res.id)&&!res.chatId){
-      this.#settleWorkPay(res);
+      this.#settleCompanyWork(res);
       res.status='idle';
       res.activity=null;
       res.lastAction=res.action;
@@ -633,16 +848,36 @@ export class Engine{
     if(build)duration=clamp(duration||120,60,240);
     else if(lifeEvent)duration=30;
     else duration=clamp(duration,10,480);
-    // 自由换工作 / 找工作：不设职业白名单，也不要求管理员批准。
+    // 职业方向只能沿人物主线小幅调整，不能突然转行。
     const jobRaw=typeof data.job==='string'?cleanText(data.job,24):'';
-    const job=(jobRaw&&!/^\d+$/.test(jobRaw)&&!['null','none','不换','不变','保持'].includes(jobRaw)&&jobRaw!==res.job)?jobRaw:null;
-    // 自由消费：AI 可以买任何自己描述的东西；金额由自己填，系统只检查钱包。
+    const job=(jobRaw&&!/^\d+$/.test(jobRaw)&&!['null','none','不换','不变','保持'].includes(jobRaw)&&jobRaw!==res.job&&this.#jobAllowed(res,jobRaw))?jobRaw:null;
+    // 自由消费：可以买任何东西；如果写 company，就从那位居民的公司购买（钱进对方口袋）。
     let purchase=null;
     const buyRaw=data.purchase&&typeof data.purchase==='object'?data.purchase:(data.buy&&typeof data.buy==='object'?data.buy:null);
     if(buyRaw){
       const item=cleanText(buyRaw.item,40);
       const amount=Math.round(Number(buyRaw.amount));
-      if(item&&Number.isFinite(amount)&&amount>=1&&amount<=300)purchase={item,amount};
+      if(item&&Number.isFinite(amount)&&amount>=1&&amount<=300){
+        const targetCompany=buyRaw.company?this.#companyByRef(buyRaw.company):null;
+        purchase={item,amount,companyId:targetCompany&&targetCompany.ownerId!==res.id?targetCompany.id:null};
+      }
+    }
+    // 公司：found / invest / reprice / close。
+    let companyPlan=null;
+    if(data.company&&typeof data.company==='object'){
+      const action=cleanText(String(data.company.action||'found'),12).toLowerCase();
+      if(action==='found'){
+        const name=cleanText(data.company.name,24),type=cleanText(data.company.type,24),product=cleanText(data.company.product,60);
+        const price=clamp(Math.round(Number(data.company.price)||20),1,300);
+        const place=cleanText(String(data.company.place||data.company.location||''),20);
+        if(name.length>=2)companyPlan={action:'found',name,type,product,price,place};
+      }else if(action==='invest'){
+        const amount=Math.round(Number(data.company.amount)||0);
+        if(Number.isFinite(amount)&&amount>=5&&amount<=200)companyPlan={action:'invest',amount};
+      }else if(action==='reprice'){
+        const price=Math.round(Number(data.company.price)||0);
+        if(Number.isFinite(price)&&price>=1&&price<=300)companyPlan={action:'reprice',price};
+      }else if(action==='close'){companyPlan={action:'close'};}
     }
     // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。
     let gift=null;
@@ -668,7 +903,7 @@ export class Engine{
       }
     }
     return {
-      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,
+      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,company:companyPlan,
       action:actionRaw||('在'+loc.name+'待一会儿'),
       mood:cleanText(data.mood,10)||'平静',
       thought:thoughtRaw
@@ -679,13 +914,17 @@ export class Engine{
     res.mood=plan.mood;
     res.thought=plan.thought;
     res.plan=plan;
-    if(plan.job&&plan.job!==res.job){
+    if(plan.job&&plan.job!==res.job&&this.#jobAllowed(res,plan.job)){
       const old=res.job||'无业';
       res.job=plan.job;
+      res.jobChanges=(res.jobChanges||0)+1;
+      res.lastJobChangeAt=this.world.clock;
       res.routine=routineFor(res);
-      this.#recordEvent('job',`${res.name} 换工作了：${old} → ${res.job}（时薪 ${hourlyWage(res.job)} 纯纯币）。`,{actorIds:[res.id]});
-      this.#addMemory(res,`我换了工作：现在是一名${res.job}。`,'life',4);
+      this.#recordEvent('job',`${res.name} 的职业方向在原主线内调整为：${old} → ${res.job}。`,{actorIds:[res.id]});
+      this.#addMemory(res,`我调整了职业方向：现在更专注于${res.job}。`,'life',4);
     }
+    if(plan.company)this.#applyCompanyPlan(res,plan.company);
+    else this.#autoFoundFromPlan(res,plan);
     if(res.location===plan.place){
       res.plan=null;
       if(plan.lifeEvent&&this.#resolveLifeEvent(res,plan))return;
@@ -982,14 +1221,17 @@ export class Engine{
       this.#addMemory(res,`我和${other.name}聊了一会儿。`,'talk',4,[other.id]);
     }
     const old=res.relations?.[other.id]||{affinity:0,trust:10,label:'室友'};
-    const rel={
-      affinity:clamp((old.affinity||0)+clamp(Number(out.affinityDelta)||0,-15,18),-100,100),
-      trust:clamp((old.trust??10)+clamp(Number(out.trustDelta)||0,-10,15),0,100),
-      label:RELATION_LABELS.includes(out.label)?out.label:(old.label||'室友')
-    };
+    // 关系进展调快：每次聊完先有基础好感 +3 / 信任 +2，聊天模型的增量上限也放宽。
+    let label=RELATION_LABELS.includes(out.label)?out.label:(old.label||'室友');
+    const affinity=clamp((old.affinity||0)+3+clamp(Number(out.affinityDelta)||0,-15,20),-100,100);
+    const trust=clamp((old.trust??10)+2+clamp(Number(out.trustDelta)||0,-10,15),0,100);
+    // 好感到了就自动升级掉“刚认识/室友”这类低标签，避免关系永远停在原地。
+    if(['刚认识','室友','邻居','普通朋友'].includes(label)&&affinity>=35)label='朋友';
+    if(label==='朋友'&&affinity>=60)label='好朋友';
+    const rel={affinity,trust,label};
     res.relations??={};
     res.relations[other.id]=rel;
-    if(out.newInterest&&this.#addInterest(res,out.newInterest)){
+    if(out.newInterest&&this.#interestAllowed(res,out.newInterest)&&this.#addInterest(res,out.newInterest)){
       this.#recordEvent('growth',`${res.name} 最近对「${cleanText(out.newInterest,12)}」产生了兴趣。`,{actorIds:[res.id]});
     }
     if(out.growth&&this.#addGrowth(res,out.growth)){
@@ -1004,11 +1246,14 @@ export class Engine{
     const speakingUpdate=cleanText(out.speakingUpdate,60);
     if((goalUpdate||personalityUpdate||speakingUpdate)&&this.world.clock-(res.lastSelfChangeAt??-99999)>=360){
       const changes=[];
-      if(goalUpdate&&goalUpdate!==res.goal){
+      if(goalUpdate&&goalUpdate!==res.goal&&this.#goalAllowed(res,goalUpdate)){
         changes.push({kind:'goal',from:res.goal||'',to:goalUpdate});
         res.goal=goalUpdate;
       }
-      if(personalityUpdate&&!String(res.personality||'').includes(personalityUpdate)){
+      const pFields=personalityUpdate?careerFamilies(personalityUpdate):[];
+      const coreFields=this.#coreOf(res).fields||[];
+      const pAllowed=!pFields.length||pFields.every(f=>coreFields.includes(f));
+      if(personalityUpdate&&pAllowed&&!String(res.personality||'').includes(personalityUpdate)){
         const next=cleanText(`${res.personality||''}；${personalityUpdate}`,240);
         if(next!==res.personality){changes.push({kind:'personality',from:res.personality||'',to:next});res.personality=next}
       }
@@ -1032,6 +1277,7 @@ export class Engine{
   #entityName(id){
     if(id==='town')return '纯纯镇';
     if(id==='bank')return CURRENCY.bankName;
+    if(id==='market')return '外部市场';
     if(id==='player')return '用户';
     return this.#resident(id)?.name||'镇上';
   }
@@ -1097,7 +1343,7 @@ export class Engine{
       this.#addMemory(res,`我还了银行${pay}纯纯币。`,'life',3);
     }
   }
-  // 一次行动的即时经济结算：先银行，再吃饭/做饭、购买、赠予，以及工作工资的挂账。
+  // 一次行动的即时经济结算：先银行，再吃饭/做饭、购买、赠予，以及经营公司项目的挂账。
   #settleStartCosts(res,plan){
     if(!plan)return;
     this.#applyBank(res,plan.bank);
@@ -1108,7 +1354,24 @@ export class Engine{
     }
     if(plan.purchase){
       const amount=plan.purchase.amount;
-      if((Number(res.money)||0)>=amount){
+      const targetCompany=plan.purchase.companyId?this.#companyById(plan.purchase.companyId):null;
+      const companyOwner=targetCompany?this.#resident(targetCompany.ownerId):null;
+      if(targetCompany&&companyOwner&&(Number(res.money)||0)>=amount){
+        res.money=(Number(res.money)||0)-amount;
+        companyOwner.money=(Number(companyOwner.money)||0)+amount;
+        targetCompany.totalSales=(Number(targetCompany.totalSales)||0)+1;
+        targetCompany.totalRevenue=(Number(targetCompany.totalRevenue)||0)+amount;
+        targetCompany.reputation=clamp((Number(targetCompany.reputation)||0)+1,0,100);
+        this.#refreshCompanyLevel(targetCompany);
+        this.#recordTx('company-sale',res.id,companyOwner.id,amount,`购买「${targetCompany.name}」的${plan.purchase.item}`,place);
+        this.#recordEvent('company',`${res.name} 向「${targetCompany.name}」买了${plan.purchase.item}（${amount} 纯纯币）。`,{actorIds:[res.id,companyOwner.id]});
+        this.#addMemory(res,`我向${companyOwner.name}的公司「${targetCompany.name}」买了${plan.purchase.item}，花了${amount}纯纯币。`,'life',3,[companyOwner.id]);
+        this.#addMemory(companyOwner,`${res.name}买了我们公司「${targetCompany.name}」的${plan.purchase.item}（${amount}纯纯币）。`,'work',3,[res.id]);
+        for(const [x,y] of [[res,companyOwner],[companyOwner,res]]){
+          const rel=x.relations?.[y.id];
+          if(rel&&!['配偶','家人'].includes(rel.label))rel.affinity=clamp((rel.affinity||0)+1,-100,100);
+        }
+      }else if((Number(res.money)||0)>=amount){
         res.money=(Number(res.money)||0)-amount;
         this.#recordTx('purchase',res.id,'town',amount,`购买${plan.purchase.item}`,place);
         this.#recordEvent('spend',`${res.name} 在${placeName(this.world,place)}花 ${amount} 纯纯币买了「${plan.purchase.item}」。`,{actorIds:[res.id]});
@@ -1139,50 +1402,66 @@ export class Engine{
       }
     }
     if(plan.activity==='work'){
-      res.actionPay={minutes:plan.duration,rate:hourlyWage(res.job),job:res.job,at:this.world.clock};
+      res.actionPay={minutes:plan.duration,at:this.world.clock};
     }else{
       res.actionPay=null;
     }
   }
-  #settleWorkPay(res){
+  // 经营自己的公司：动作结束时按投入时间结算项目收入并提升口碑（不再有固定工资/上班）。
+  #settleCompanyWork(res){
     const pay=res.actionPay;
     res.actionPay=null;
-    if(!pay||!(pay.rate>0)||!(pay.minutes>0))return;
-    let amount=Math.max(0,Math.round(pay.rate*pay.minutes/60));
-    if(!amount)return;
-    // 发工资先还银行欠款，剩下的进现金。
-    const debt=Math.max(0,Number(res.debt)||0);
-    if(debt>0){
-      const repay=Math.min(debt,amount);
-      res.debt=debt-repay;
-      amount-=repay;
-      this.#recordTx('repay',res.id,'bank',repay,`用工资偿还欠款`,res.location);
-    }
+    if(!pay||!(pay.minutes>0))return;
+    const company=this.#companyOf(res.id);
+    if(!company)return;
+    const amount=companyProjectRevenue(company,pay.minutes);
+    company.totalRevenue=(Number(company.totalRevenue)||0)+amount;
+    company.reputation=clamp((Number(company.reputation)||0)+Math.max(1,Math.round(pay.minutes/40)),0,100);
+    this.#refreshCompanyLevel(company);
     res.money=(Number(res.money)||0)+amount;
-    this.#recordTx('wage','town',res.id,amount,`${pay.job||'工作'}工资（${pay.minutes}分钟）`,res.location);
-    this.#recordEvent('earn',`${res.name} 工作赚了 ${amount} 纯纯币（${pay.job||'工作'}，${pay.minutes} 分钟）。`,{actorIds:[res.id]});
-    this.#addMemory(res,`我工作了${pay.minutes}分钟，赚了${amount}纯纯币。`,'life',2);
+    this.#recordTx('company-project','market',res.id,amount,`${company.name}项目收入（${pay.minutes}分钟）`,company.locationId||res.location);
+    this.#recordEvent('company',`${res.name} 经营「${company.name}」${pay.minutes}分钟，项目收入 ${amount} 纯纯币。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我经营自己的公司「${company.name}」${pay.minutes}分钟，项目收入${amount}纯纯币。`,'work',3);
   }
-  // 每天 06:00 结算一次：扣房租 + 银行利息。现金不足的部分记为银行欠款（余额永不为负）。
+  // 每天 06:00：扣房租 + 银行利息；每天 20:00：公司结算每日市场营收。
   // 注意：利息必须和房租一样「每天只结算一次」，否则会在每个 tick 重复计息，债务爆炸。
   #dailyEconomy(){
-    if(this.world.clock%1440<360)return;
     const day=Math.floor(this.world.clock/1440)+1;
-    for(const res of this.world.residents||[]){
-      if(res.isChild)continue;
-      if(res.lastRentDay===day)continue;
-      res.lastRentDay=day;
-      this.#charge(res,CURRENCY.dailyRent,'rent','每日房租',res.homeId||'home');
-      // 银行：存款生息、欠款计息（每天一次，四舍五入到整数；不足 1 币则忽略）。
-      res.savings=Math.max(0,Number(res.savings)||0);
-      res.debt=Math.max(0,Number(res.debt)||0);
-      if(res.savings>0){
-        const interest=Math.round(res.savings*CURRENCY.savingsRatePerDay);
-        if(interest>0){res.savings+=interest;this.#recordTx('interest','bank',res.id,interest,'存款利息','bank');}
+    const minute=this.world.clock%1440;
+    if(minute>=360){
+      for(const res of this.world.residents||[]){
+        if(res.isChild)continue;
+        if(res.lastRentDay===day)continue;
+        res.lastRentDay=day;
+        this.#charge(res,CURRENCY.dailyRent,'rent','每日房租',res.homeId||'home');
+        // 银行：存款生息、欠款计息（每天一次，四舍五入到整数；不足 1 币则忽略）。
+        res.savings=Math.max(0,Number(res.savings)||0);
+        res.debt=Math.max(0,Number(res.debt)||0);
+        if(res.savings>0){
+          const interest=Math.round(res.savings*CURRENCY.savingsRatePerDay);
+          if(interest>0){res.savings+=interest;this.#recordTx('interest','bank',res.id,interest,'存款利息','bank');}
+        }
+        if(res.debt>0){
+          const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
+          if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
+        }
       }
-      if(res.debt>0){
-        const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
-        if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
+    }
+    if(minute>=20*60){
+      for(const company of this.world.companies||[]){
+        if(company.status!=='active')continue;
+        if(company.lastSettleDay===day)continue;
+        company.lastSettleDay=day;
+        const owner=this.#resident(company.ownerId);
+        if(!owner){company.status='closed';continue;}
+        const revenue=companyDailyRevenue(company);
+        company.totalRevenue=(Number(company.totalRevenue)||0)+revenue;
+        company.reputation=clamp((Number(company.reputation)||0)+1,0,100);
+        this.#refreshCompanyLevel(company);
+        owner.money=(Number(owner.money)||0)+revenue;
+        this.#recordTx('company-revenue','market',owner.id,revenue,`${company.name}每日营收`,company.locationId||owner.location);
+        this.#recordEvent('company',`「${company.name}」今天市场营收 ${revenue} 纯纯币（老板 ${owner.name}）。`,{actorIds:[owner.id]});
+        this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${revenue} 纯纯币。`,'work',3);
       }
     }
   }
@@ -1276,7 +1555,7 @@ export class Engine{
         this.#addMemory(res,diary,'diary',8);
         this.#recordEvent('diary',`${res.name} 写下了今天的日记。`,{actorIds:[res.id]});
       }
-      if(data?.newInterest&&this.#addInterest(res,data.newInterest))this.#recordEvent('growth',`${res.name} 最近对「${cleanText(data.newInterest,12)}」产生了兴趣。`,{actorIds:[res.id]});
+      if(data?.newInterest&&this.#interestAllowed(res,data.newInterest)&&this.#addInterest(res,data.newInterest))this.#recordEvent('growth',`${res.name} 最近对「${cleanText(data.newInterest,12)}」产生了兴趣。`,{actorIds:[res.id]});
       if(data?.growth&&this.#addGrowth(res,data.growth))this.#recordEvent('growth',`${res.name} 似乎有了一点变化：${cleanText(data.growth,60)}`,{actorIds:[res.id]});
       res.lastDiaryDay=day;
       res.lastReflectionAt=this.world.clock;

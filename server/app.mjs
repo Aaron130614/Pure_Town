@@ -1,4 +1,4 @@
-import {createServer} from 'node:http';
+﻿import {createServer} from 'node:http';
 import {createHash,randomBytes} from 'node:crypto';
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 import {extname,join,resolve as resolvePath} from 'node:path';
@@ -9,12 +9,12 @@ import {AiError,apiSummary,chatEndpoint,chatJson,hasAnyApi,ollamaEndpoint,resolv
 import {hashPassword,verifyPassword,validateDisplayName,validatePassword,validateUsername} from './auth.mjs';
 import {allLocations} from '../shared/layout.mjs';
 import {characterDraftMessages,assistantMessages} from './prompts.mjs';
-import {hourlyWage,PRICE_LIST,economyStats} from '../shared/economy.mjs';
+import {economyStats} from '../shared/economy.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='7.3.2';
+export const APP_VERSION='8.0.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -94,8 +94,9 @@ function candidateApi(store,existing,body){
     model:fields.model,key:store.decrypt(fields.apiKeyEnc||''),timeout:20000
   };
 }
-function stateResident(r,user,owners){
+function stateResident(r,user,owners,companies=[]){
   const owned=r.ownerId===user.id;
+  const company=companies.find(c=>c.ownerId===r.id&&c.status==='active')||null;
   return {
     id:r.id,ownerId:r.ownerId,ownerName:owners.get(r.ownerId)||'纯纯镇',
     owned,canEdit:owned,
@@ -107,15 +108,35 @@ function stateResident(r,user,owners){
     moving:r.moving||null,chatId:r.chatId||null,
     homeId:r.homeId||'home',homeName:r.homeName||'纯纯公寓',
     money:Math.round(Number(r.money)||0),savings:Math.round(Number(r.savings)||0),debt:Math.round(Number(r.debt)||0),
-    wage:hourlyWage(r.job||r.identity||''),lastRentDay:r.lastRentDay,
+    lastRentDay:r.lastRentDay,
     lastFacility:r.lastFacility||null,
     routine:r.routine||[],isChild:!!r.isChild,parents:r.parents||[],selfChanges:r.selfChanges||[],
     playerTalks:r.playerTalks||0,
     relations:r.relations||{},
+    companyId:r.companyId||null,
+    company:company?{
+      id:company.id,name:company.name,type:company.type,product:company.product,price:company.price,
+      reputation:company.reputation,level:company.level,locationId:company.locationId,
+      totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0
+    }:null,
+    companyAmbition:r.companyAmbition||'',
+    mainline:r.core||null,
+    jobChanges:r.jobChanges||0,
     memories:(r.memories||[]).slice(-70),
     diary:(r.diary||[]).slice(-20),
     growth:r.growth||[],talks:r.talks||0,createdAt:r.createdAt
   };
+}
+function companyView(world){
+  const locs=allLocations(world);
+  const placeLabel=id=>locs.find(l=>l.id===id)?.name||id;
+  return (world.companies||[]).filter(c=>c.status!=='closed').map(c=>({
+    id:c.id,name:c.name,type:c.type,product:c.product,price:c.price,ownerId:c.ownerId,
+    ownerName:(world.residents||[]).find(r=>r.id===c.ownerId)?.name||'已离开',
+    locationId:c.locationId||'home',locationName:placeLabel(c.locationId||'home'),
+    reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,
+    foundedClock:c.foundedClock||0
+  }));
 }
 function economyView(world){
   const locs=allLocations(world);
@@ -123,7 +144,7 @@ function economyView(world){
   const stats=economyStats(world);
   return {
     ...stats,
-    prices:PRICE_LIST.map(p=>({...p,placeName:placeLabel(p.place)})),
+    companies:companyView(world),
     transactions:(world.transactions||[]).slice(0,60).map(t=>({...t,placeName:t.place?placeLabel(t.place):''}))
   };
 }
@@ -149,10 +170,11 @@ function stateView(store,engine,user){
       buildings:world.buildings||[],
       families:world.families||[],
       staffing:staffingList(world),
+      companies:companyView(world),
       economy:economyView(world)
     },
     playerChats:world.playerChats||{},
-    residents:world.residents.map(r=>stateResident(r,user,owners)),
+    residents:world.residents.map(r=>stateResident(r,user,owners,world.companies||[])),
     conversations:world.conversations.slice(0,40).map(c=>({
       id:c.id,at:c.at,started:c.started,ended:c.ended,status:c.status,summary:c.summary||'',error:c.error||'',
       members:c.members,memberNames:c.memberNames||[],
@@ -418,7 +440,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
         const history=Array.isArray(body.history)
           ?body.history.slice(-10).map(x=>({role:x?.role==='assistant'?'assistant':'user',content:clean(x?.content,400)})).filter(x=>x.content)
           :[];
-        const unsupported=/(社会实验|实验台|传话实验|传话|谣言|流言|蜚语|管理员后台|邀请码|注册码|审批|世界控制|算力面板|岗位管理|调整岗位|社区公告|发公告)/.test(text);
+        const unsupported=/(社会实验|实验台|传话实验|传话|谣言|流言|蜚语|管理员后台|邀请码|注册码|审批|世界控制|算力面板|空间角色管理|调整空间角色|社区公告|发公告)/.test(text);
         // 先用关键词做确定性分流，覆盖朋友最常说的几种话，避免小模型分类不稳。
         const quickIntent=()=>{
           if(unsupported)return 'unsupported';
@@ -496,3 +518,4 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
 function hashToken(token){
   return createHash('sha256').update(String(token||'')).digest('hex');
 }
+

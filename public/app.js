@@ -2,7 +2,6 @@ import {LOCATIONS,MAP,PLOTS,PLACE_LABEL,BASE_BUILDING_HITBOXES} from '/shared/la
 import {APPEARANCE_OPTIONS,normalizeAppearance} from '/shared/appearance.mjs';
 import {avatarSvg} from '/avatar.js';
 import {buildingSvg} from '/buildings.js';
-import {workplaceFor} from '/shared/life.mjs';
 import {isIndoorLocation,interiorFor,residentFloorIndex} from '/shared/interiors.mjs';
 import {interiorFloorSvg,interiorFloorSpots,interiorFloorObjects,FLOOR_WIDTH,FLOOR_HEIGHT} from '/interior.js';
 import {uiIconSvg,uiIconName,hydrateUiIcons} from '/ui-icons.js';
@@ -88,8 +87,9 @@ const statusOf=r=>{
   return {label:'发呆',cls:'calm'};
 };
 const statusPill=r=>{const s=statusOf(r);return `<span class="statusPill ${s.cls}">${esc(s.label)}</span>`};
-const eventIconName=type=>({movein:'door',move:'walk',action:'sparkle',chat_start:'chat','chat-start':'chat',conversation:'coffee',growth:'sprout',diary:'diary',error:'warning',system:'wheat',leave:'wave',rename:'pencil',self:'leaf',romance:'heart',marriage:'ring',birth:'baby',build:'construction','build-done':'house',player:'person',newcomer:'people',earn:'coin',spend:'coin',gift:'coin',job:'briefcase'}[type]||'dot');
-const eventTypeLabel=type=>({movein:'搬入',move:'出门',action:'日常',chat_start:'相遇','chat-start':'相遇',conversation:'对话',growth:'变化',diary:'日记',error:'卡住',system:'小镇',leave:'离开',rename:'改名',self:'自我变化',romance:'恋爱',marriage:'结婚',birth:'新生命',build:'建设','build-done':'完工',player:'用户',newcomer:'用户互动',earn:'收入',spend:'消费',gift:'赠予',job:'工作'}[type]||'动态');
+const eventIconName=type=>({movein:'door',move:'walk',action:'sparkle',chat_start:'chat','chat-start':'chat',conversation:'coffee',growth:'sprout',diary:'diary',error:'warning',system:'wheat',leave:'wave',rename:'pencil',self:'leaf',romance:'heart',marriage:'ring',birth:'baby',build:'construction','build-done':'house',player:'person',newcomer:'people',earn:'coin',spend:'coin',gift:'coin',job:'briefcase',company:'briefcase'}[type]||'dot');
+const eventTypeLabel=type=>({movein:'搬入',move:'出门',action:'日常',chat_start:'相遇','chat-start':'相遇',conversation:'对话',growth:'变化',diary:'日记',error:'卡住',system:'小镇',leave:'离开',rename:'改名',self:'自我变化',romance:'恋爱',marriage:'结婚',birth:'新生命',build:'建设','build-done':'完工',player:'用户',newcomer:'用户互动',earn:'收入',spend:'消费',gift:'赠予',job:'方向',company:'公司'}[type]||'动态');
+const REL_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
 const needText=value=>value>=75?'很好':value>=50?'不错':value>=30?'有点低':'很低';
 function needBars(r){
   const n=r.needs||{};
@@ -119,27 +119,21 @@ const residentStaffRoles=r=>{
   const roles=[];
   for(const s of staffingList()){
     if(s.managerId===r.id)roles.push({role:'manager',label:'负责人',locationName:s.locationName,title:s.managerTitle||'负责人'});
-    if((s.employeeIds||[]).includes(r.id))roles.push({role:'employee',label:'员工',locationName:s.locationName,title:s.employeeTitle||'员工'});
+    if((s.employeeIds||[]).includes(r.id))roles.push({role:'employee',label:'成员',locationName:s.locationName,title:s.employeeTitle||'成员'});
   }
   return roles;
 };
 const staffBadge=r=>{
   const roles=residentStaffRoles(r);
   const manager=roles.some(x=>x.role==='manager'),employee=roles.some(x=>x.role==='employee');
-  const label=manager&&employee?'负责人/员工':manager?'负责人':employee?'员工':'居民';
+  const label=manager&&employee?'负责人/成员':manager?'负责人':employee?'成员':'居民';
   const cls=manager?'manager':employee?'employee':'resident';
-  const title=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无岗位';
+  const title=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无空间角色';
   return `<span class="roleTag ${cls}" title="${esc(title)}">${label}</span>`;
 };
 const facilityLabel=f=>{
   if(!f)return '';
   return [f.name,f.room,f.label,facilityEffectsText(f.effects)].filter(Boolean).join(' · ');
-};
-const wageDetail=wage=>{
-  const w=amountNumber(wage);
-  if(w===null)return '暂无';
-  if(w<=0)return '0 币 / 小时（当前无业）';
-  return `${fmtAmount(w)} 币 / 小时`;
 };
 const walletValues=r=>{
   const cashRaw=amountNumber(r?.money),savingsRaw=amountNumber(r?.savings),debtRaw=amountNumber(r?.debt);
@@ -158,9 +152,9 @@ const walletChips=r=>{
   return `<span class="resWallet" title="现金">现金 ${coinIcon(11)} ${fmtAmount(w.cash)}</span>${w.savings>0?`<span class="walletMini savings" title="银行存款">存 ${fmtAmount(w.savings)}</span>`:''}${w.debt>0?`<span class="walletMini debt" title="欠款">欠 ${fmtAmount(w.debt)}</span>`:''}`;
 };
 const residentsByMoney=()=>[...(state?.residents||[])].sort((a,b)=>netWorthOf(b)-netWorthOf(a)||(walletValues(b).cash??0)-(walletValues(a).cash??0));
-const TX_LABELS={wage:'工资',purchase:'消费',meal:'餐费',rent:'房租',gift:'赠予','player-buy':'用户购买','player-gift':'用户赠予',grant:'初始资金',deposit:'存款',withdraw:'取款',loan:'借款',repay:'还款',interest:'利息',debt:'赊账'};
-const TX_INCOME_TYPES=new Set(['wage','grant']);
-const TX_EXPENSE_TYPES=new Set(['purchase','meal','rent','player-buy','player-gift']);
+const TX_LABELS={wage:'旧工资',purchase:'消费',meal:'餐费',rent:'房租',gift:'赠予','player-buy':'用户购买','player-gift':'用户赠予',grant:'初始资金',deposit:'存款',withdraw:'取款',loan:'借款',repay:'还款',interest:'利息',debt:'赊账','company-revenue':'公司营收','company-project':'项目收入','company-sale':'居民购买','company-invest':'公司投入','company-setup':'创业投入'};
+const TX_INCOME_TYPES=new Set(['wage','grant','company-revenue','company-project','company-sale']);
+const TX_EXPENSE_TYPES=new Set(['purchase','meal','rent','player-buy','player-gift','company-invest','company-setup']);
 const txLabel=type=>TX_LABELS[type]||'其他';
 const txParty=(id,name)=>{
   // Old ledgers may still say player-buy/player-gift with id "player"; the
@@ -168,6 +162,7 @@ const txParty=(id,name)=>{
   if(id==='player'||id==='me')return '用户';
   if(name)return String(name);
   if(id==='bank')return bankName();
+  if(id==='market')return '外部市场';
   if(id===null||id===undefined||id==='')return '暂无';
   const r=(state?.residents||[]).find(x=>x.id===id);
   return r?.name||String(id);
@@ -890,7 +885,7 @@ function renderEconomy(){
   if(!state)return;
   const body=$('economyBody');if(!body)return;
   const e=economy();
-  const sig=JSON.stringify([e,(state.residents||[]).map(r=>[r.id,r.name,r.job,r.identity,r.money,r.savings,r.debt,r.wage])]);
+  const sig=JSON.stringify([e,(state.residents||[]).map(r=>[r.id,r.name,r.job,r.identity,r.money,r.savings,r.debt,r.company?.name,r.company?.reputation,r.companyAmbition]),(state.world?.companies||[]).map(c=>[c.id,c.name,c.price,c.reputation,c.level,c.totalRevenue,c.totalSales])]);
   if(sig===economySig)return;
   economySig=sig;
   const pane=$('economyPane');
@@ -903,7 +898,7 @@ function renderEconomy(){
 function economyHtml(e,openDetails){
   const currency=e?.currency||{};
   const curName=currency.name||'纯纯币';
-  const prices=Array.isArray(e?.prices)?e.prices:[];
+  const companies=Array.isArray(e?.companies)?e.companies:[];
   const txs=Array.isArray(e?.transactions)?e.transactions:[];
   const notice=e?'':'<p class="econNotice">经济数据暂未就绪，先显示“暂无”；账本上线后会自动刷新。</p>';
   // The server may expose the full ledger count; fall back to the recent slice.
@@ -925,18 +920,18 @@ function economyHtml(e,openDetails){
       ${stat('欠款合计',nonNegativeOrUndefined(e?.residentDebt),'debt')}
       ${stat('累计收入',e?.totalEarned,'income')}
       ${stat('累计支出',e?.totalSpent,'expense')}
+      <div class="econStat"><span>公司数</span><b>${fmtAmount(companies.length)}<small> 家</small></b></div>
       <div class="econStat"><span>交易数</span><b>${txCount===null?'暂无':`${fmtAmount(txCount)}<small> 条</small>`}</b></div>
     </div>
     ${bankNote}
   </section>`;
 
   const residentRows=residentsByMoney().map(r=>{
-    const wage=amountNumber(r?.wage);
-    const wageTxt=wage===null?'时薪暂无':wage<=0?'无业（0 币/时）':`时薪 ${fmtAmount(wage)} 币`;
+    const companyTxt=r.company?`${r.company.name} · ${r.company.type}`:`目标：${r.companyAmbition||'开一家自己的公司'}`;
     const w=walletValues(r);
     return `<button type="button" class="econResident" data-econ-resident="${esc(r.id)}" title="查看 ${esc(r.name||'居民')} 的档案">
       <span class="econResName">${esc(r.name||'居民')}</span>
-      <span class="econResJob">${esc(jobText(r))} · ${esc(wageTxt)}</span>
+      <span class="econResJob">${esc(jobText(r))} · ${esc(companyTxt)}</span>
       <span class="econResWalletGrid">
         <span class="walletCell cash"><em>现金</em><b>${coinIcon(10)} ${fmtAmount(w.cash)}</b></span>
         <span class="walletCell savings"><em>存款</em><b>${w.savings>0?`存 ${fmtAmount(w.savings)}`:'—'}</b></span>
@@ -955,22 +950,17 @@ function economyHtml(e,openDetails){
     ${recent.length?`<div class="txList">${recent.map(tx=>txRowHtml(tx)).join('')}</div>`:'<p class="emptyNote">还没有交易</p>'}
   </section>`;
 
-  const priceGroups=new Map();
-  for(const item of prices){
-    const place=item?.placeName||loc(item?.place)?.name||'其他地点';
-    if(!priceGroups.has(place))priceGroups.set(place,[]);
-    priceGroups.get(place).push(item);
-  }
-  const pricesHtml=prices.length?`<div class="priceList">${[...priceGroups.entries()].map(([place,items])=>`<div class="priceGroup">
-      <div class="pricePlace">${esc(place)}</div>
-      ${items.map(item=>`<div class="priceRow"><span class="priceName" title="${esc(item?.name||'')}">${esc(item?.name||'未命名商品')}</span><span class="priceVal">${coinIcon(10)}${fmtAmount(item?.price)}</span></div>`).join('')}
-    </div>`).join('')}</div>`:'<p class="emptyNote">暂无参考价格</p>';
-  const pricesSectionHtml=`<details class="econPrices" data-econ-details="prices"${openDetails.has('prices')?' open':''}>
-    <summary><span>全量参考价格</span><span class="soft">${prices.length?`${prices.length} 项`:'暂无'}</span></summary>
-    ${pricesHtml}
-  </details>`;
+  const companyRows=companies.map(c=>`<div class="econCompany">
+    <span class="econResName">${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span>
+    <span class="econResJob">${esc(c.type||'公司')} · ${esc(c.product||'')} · ${coinIcon(10)}${fmtAmount(c.price)}/单 · ${esc(c.locationName||'')}</span>
+    <span class="companyMeta">口碑 ${fmtAmount(c.reputation)} · 等级 ${fmtAmount(c.level)} · 成交 ${fmtAmount(c.totalSales)} 单 · 营收 ${coinIcon(10)}${fmtAmount(c.totalRevenue)}</span>
+  </div>`).join('');
+  const companiesHtml=`<section class="econSection">
+    <div class="econSectionHead"><h3>居民公司</h3><span class="soft">${companies.length?`${companies.length} 家正在运营`:'居民可以直接开公司'}</span></div>
+    ${companyRows?`<div class="econResidentList">${companyRows}</div>`:'<p class="emptyNote">还没有公司。居民们正在盘算自己的创业方向。</p>'}
+  </section>`;
 
-  return `${notice}${overview}${residentsHtml}${ledgerHtml}${pricesSectionHtml}`;
+  return `${notice}${overview}${companiesHtml}${residentsHtml}${ledgerHtml}`;
 }
 
 const REL_LINE_TYPES=[
@@ -1143,8 +1133,8 @@ function renderInterior(){
   if(staffEl){
     if(staff){
       const manager=staff.managerName?`${staff.managerName}（${staff.managerTitle||'负责人'}）`:'暂无';
-      const employees=(staff.employees||[]).length?staff.employees.map(e=>`${e.name}（${staff.employeeTitle||'员工'}）`).join('、'):'暂无';
-      staffEl.textContent=`负责人：${manager} · 员工：${employees}`;
+      const employees=(staff.employees||[]).length?staff.employees.map(e=>`${e.name}（${staff.employeeTitle||'成员'}）`).join('、'):'暂无';
+      staffEl.textContent=`负责人：${manager} · 成员：${employees}`;
       staffEl.hidden=false;
     }else{staffEl.textContent='';staffEl.hidden=true;}
   }
@@ -1292,9 +1282,11 @@ function renderResidentDialog(force=false){
   const spouse=family?state.residents.find(x=>x.id!==r.id&&family.partners.includes(x.id)):null;
   const kids=family?((family.children||[]).map(c=>state.residents.find(x=>x.id===c.id)||c).filter(Boolean)):[];
   const routineHtml=(r.routine||[]).map(b=>`<div class="routineRow"><b>${pad(Math.floor(b.start/60))}:${pad(b.start%60)}–${pad(Math.floor(b.end/60))}:${pad(b.end%60)}</b><span>${esc(b.label)} · ${esc(loc(b.place)?.name||b.place)}</span></div>`).join('');
-  const selfHtml=(r.selfChanges||[]).map(c=>`<div class="selfChange"><b>${esc(c.kind==='goal'?'目标':c.kind==='personality'?'性格':c.kind==='speaking'?'说话方式':'变化')}</b> · 与${esc(c.by||'别人')}聊过后<br>${esc(c.to)}</div>`).join('');
-  const wageLine=wageDetail(r.wage);
-  const roleText=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无岗位（普通居民）';
+  const selfHtml=(r.selfChanges||[]).map(c=>`<div class="selfChange"><b>${esc(c.kind==='goal'?'目标':c.kind==='personality'?'性格':c.kind==='speaking'?'说话方式':'变化')}</b> · ${c.by==='自我整理'?'自己整理':`与${esc(c.by||'别人')}聊过后`}<br>${esc(c.to)}</div>`).join('');
+  const company=r.company||null;
+  const companyLine=company?`${company.name} · ${company.type} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)}`:`还没有公司 · 创业想法：${r.companyAmbition||'开一家自己的公司'}`;
+  const mainline=r.mainline||{};
+  const roleText=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无空间角色';
   const facility=r.lastFacility||null;
   const wallet=walletValues(r);
   const relatedHtml=relatedTx.length?`<div class="txList">${relatedTx.map(tx=>txRowHtml(tx,{compact:true})).join('')}</div>`:'<p class="emptyNote">暂无相关交易</p>';
@@ -1335,12 +1327,18 @@ function renderResidentDialog(force=false){
         <p><b>近期目标：</b>${esc(r.goal||'')}</p>
         <p><b>不愿轻易告诉别人的心事：</b>${r.secret?esc(r.secret):(canEdit?'（还没有填写）':'（只有本人可见）')}</p>
       </section>
+      <section class="rdCard full">
+        <h4>公司 · 人物主线</h4>
+        <p><b>人物主线：</b>${esc(mainline.identity||r.identity||'镇民')} → ${esc(mainline.job||r.job||'未定')}；核心兴趣：${esc((mainline.interests||r.interests||[]).slice(0,8).join('、')||'未定')}</p>
+        <p><b>创业想法：</b>${esc(r.companyAmbition||'开一家自己的公司')}</p>
+        ${company?`<p><b>公司：</b>${esc(company.name)}（${esc(company.type)} · ${esc(company.product)} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)} · 等级 ${fmtAmount(company.level)} · 成交 ${fmtAmount(company.totalSales)} 单 · 累计营收 ${coinIcon(11)}${fmtAmount(company.totalRevenue)}）</p>`:'<p class="soft">还没有自己的公司。等到居民想开公司时，这里会出现 TA 的公司。</p>'}
+        <p class="soft">职业、兴趣、公司类型都被人物主线约束；只能沿主线成长，不能突然转行。</p>
+      </section>
       <section class="rdCard">
         <h4>家 · 作息</h4>
         <div class="rdLife">
-          <p><b>职业：</b>${esc(r.job||r.identity||'镇民')}${r.isChild?'':' · 工作地点：'+esc(workplaceFor(r.job||r.identity).label)}</p>
-          <p><b>时薪：</b>${esc(wageLine)}</p>
-          <p><b>岗位：</b>${esc(roleText)}</p>
+          <p><b>职业/方向：</b>${esc(r.job||r.identity||'镇民')}</p>
+          <p><b>空间角色：</b>${esc(roleText)}</p>
           <p><b>最近使用设施：</b>${facility?`${esc(facility.name||'设施')}（${esc(facility.room||'室内')} · ${esc(facility.label||'使用')}${facilityEffectsText(facility.effects)?` · ${esc(facilityEffectsText(facility.effects))}`:''}）`:'暂无'}</p>
           <p><b>家：</b>${esc(r.homeName||'纯纯公寓')}${r.homeId&&r.homeId!=='home'?'（自己的房子）':'（公寓里的房间）'}</p>
           ${spouse?`<p><b>配偶：</b>${esc(spouse.name)}</p>`:''}
@@ -1358,7 +1356,7 @@ function renderResidentDialog(force=false){
             <span class="rdWalletCell savings"><small>存款</small><b>${wallet.savings>0?`存 ${fmtAmount(wallet.savings)}`:'—'}</b></span>
             <span class="rdWalletCell debt${wallet.debt>0?' on':''}"><small>欠款</small><b>${wallet.debt>0?`欠 ${fmtAmount(wallet.debt)}`:'无欠款'}</b></span>
           </span>
-          <span class="soft">${esc(jobText(r))} · ${esc(wageLine)}</span>
+          <span class="soft">${esc(jobText(r))} · ${esc(companyLine)}</span>
         </div>
         ${relatedHtml}
       </section>
