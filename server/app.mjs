@@ -261,7 +261,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
       const name=pathname.slice('/assets/'.length);
       if(!/^[A-Za-z0-9._-]+$/.test(name))return false;
       file=join(ROOT,'public','assets',name);
-    }else if(['/shared/layout.mjs','/shared/appearance.mjs','/shared/life.mjs','/shared/interiors.mjs','/shared/pixel-floor-icons.mjs'].includes(pathname)){
+    }else if(['/shared/layout.mjs','/shared/appearance.mjs','/shared/life.mjs','/shared/interiors.mjs','/shared/towns.mjs','/shared/pixel-floor-icons.mjs'].includes(pathname)){
       file=join(ROOT,'shared',pathname.slice('/shared/'.length));
     }else return false;
     file=resolvePath(file);
