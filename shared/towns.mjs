@@ -2,16 +2,57 @@
 export const AI_TOWN = Object.freeze({
   id: 'xing',
   name: '星港镇',
-  hub: 'xing',
+  hub: 'xing-home',
   motto: '跨海而来，自己掌舵。',
   description: 'AI 在跨海对岸自己建立的小镇。这里的居民由 AI 自主生活、创业、交易和来往，玩家无权干涉。',
   autonomy: 'full',
+  places: {
+    home: '海风公寓', plaza: '灯塔广场', dock: '星港码头', station: '星港站',
+    park: '观潮公园', market: '星港市集', studio: '灯塔创业', cafe: '海盐咖啡'
+  },
   routes: [
-    { id: 'bridge', name: '跨海大桥', from: 'dock', desc: '从纯纯镇星光码头出发，经跨海大桥步行到星港镇。' },
+    { id: 'bridge', name: '跨海大桥', from: 'dock', desc: '从纯纯镇星光码头出发，经跨海大桥步行到星港镇码头。' },
     { id: 'dock', name: '码头渡轮', from: 'dock', desc: '从纯纯镇星光码头坐渡轮，跨海到星港镇码头。' },
-    { id: 'rail', name: '跨海铁路', from: 'plaza', desc: '从纯纯镇喷泉广场站坐跨海铁路，直达星港镇。' }
+    { id: 'rail', name: '跨海铁路', from: 'plaza', desc: '从纯纯镇喷泉广场站坐跨海铁路，直达星港镇站。' }
   ]
 });
+
+// AI 城镇的 8 个基础地点；坐标与 /assets/ai-town-map.svg 上的建筑锚点一致。
+// 每个镇使用 `${town.id}-${key}` 作为地点 id，因此可以不断拓出更多 AI 镇。
+export const AI_TOWN_PLACE_DEFS = Object.freeze([
+  {key:'home',kind:'home',x:470,y:500,short:'公寓',suffix:'公寓',desc:'一栋看得见海的老公寓，走廊里总有晒过的被子味。',tags:['休息','做饭','室友']},
+  {key:'plaza',kind:'social',x:1230,y:870,short:'广场',suffix:'广场',desc:'岛中央的灯塔广场，晚上灯亮起来时能看见整片海。',tags:['散步','偶遇','广场活动','发呆']},
+  {key:'dock',kind:'outdoor',x:1280,y:1330,short:'码头',suffix:'码头',desc:'木栈桥伸进海里，来往两镇的船和桥都从这里靠岸。',tags:['看海','吹风','来往','灯塔']},
+  {key:'station',kind:'station',x:1900,y:1120,short:'车站',suffix:'站',desc:'跨海铁路的终点站，铁轨沿着海岸一直伸向另一座镇。',tags:['铁路','等车','出发','到达']},
+  {key:'park',kind:'outdoor',x:520,y:1080,short:'公园',suffix:'公园',desc:'长满海风草和野花的临海草坡，能看到整片码头。',tags:['散步','看海','野餐','发呆']},
+  {key:'market',kind:'shop',x:1680,y:470,short:'市集',suffix:'市集',desc:'岛上最热闹的市集，卖手作、海鲜、面包和各种小玩意儿。',tags:['创业','公司','零售','市集']},
+  {key:'studio',kind:'culture',x:980,y:450,short:'创业',suffix:'创业工坊',desc:'由旧灯塔仓库改成的创业工坊，适合做产品、设计、内容和技术。',tags:['创业','公司','办公','创作']},
+  {key:'cafe',kind:'food',x:2080,y:780,short:'咖啡',suffix:'咖啡馆',desc:'码头边上的一间小咖啡馆，窗边永远留着几个看海的位置。',tags:['创业','公司','咖啡','餐饮']}
+]);
+export const AI_TOWN_KEYS = AI_TOWN_PLACE_DEFS.map(p=>p.key);
+export const AI_TOWN_EDGES = Object.freeze([
+  ['home','plaza'],['home','park'],['home','studio'],['studio','market'],['market','cafe'],
+  ['market','plaza'],['plaza','dock'],['plaza','station'],['park','dock'],['station','dock']
+]);
+function aiPlaceName(town,def){
+  const custom=town?.places?.[def.key];
+  if(custom)return custom;
+  if(town?.id===AI_TOWN.id&&AI_TOWN.places?.[def.key])return AI_TOWN.places[def.key];
+  return `${town?.name||'AI'}${def.suffix}`;
+}
+export function aiTownLocations(town){
+  if(!town||!town.id||town.id==='chun')return [];
+  return AI_TOWN_PLACE_DEFS.map(def=>({
+    id:`${town.id}-${def.key}`,townId:town.id,name:aiPlaceName(town,def),short:def.short,
+    kind:def.kind,x:def.x,y:def.y,desc:town.placeDescs?.[def.key]||def.desc,
+    tags:[...(def.tags||[])],aiTown:true
+  }));
+}
+export function aiTownDefaultPlaces(name){
+  const out={};
+  for(const def of AI_TOWN_PLACE_DEFS)out[def.key]=`${name}${def.suffix}`;
+  return out;
+}
 
 // 首批 AI 居民由系统自动生成：没有玩家所有者，玩家不能编辑、对话或移除。
 export const AI_TOWN_PROFILES = Object.freeze([

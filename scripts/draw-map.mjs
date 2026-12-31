@@ -3,7 +3,7 @@
  * 纯纯镇 · 手绘像素风小镇地图生成器
  * ------------------------------------------------
  * 用法：  node scripts/draw-map.mjs
- * 输出：  public/assets/map.svg   （2400×1600 小镇地图）
+ * 输出：  public/assets/map.svg   （3000×2000 小镇地图）
  *         public/assets/logo.svg  （64×64 像素徽章）
  *
  * 约束：
@@ -28,15 +28,15 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const ASSET_DIR = path.join(ROOT, 'public', 'assets');
 
-// 设计坐标仍以 1200×800 书写，成品统一按 S=2.0 输出 2400×1600（3:2）。
+// 设计坐标仍以 1200×800 书写，成品统一按 S=2.0 输出 3000×2000（3:2）。
 // 这是 1800×1200 版本的整体 4/3 等比放大：旧场景的坐标、尺寸、字号在 R()/T() 里一起放大。
 // 旧 v2 精细层（草地/地块/装饰里的 raw 像素坐标）原先按 1800×1200 书写，统一经 RAWS=OUT_W/1800 映射到成品；
 // 设计坐标 → 旧成品坐标的换算因子是 ARTS = S / RAWS（= 1.5），hiTree/meadowHR 等仍按旧成品像素生成细节。
 const W = 1200;
 const H = 800;
-const S = 2.0;
-const OUT_W = 2400;
-const OUT_H = 1600;
+const S = 2.5;
+const OUT_W = 3000;
+const OUT_H = 2000;
 const RAW_W = 1800;
 const RAW_H = 1200;
 const RAWS = OUT_W / RAW_W;
@@ -2897,7 +2897,7 @@ function buildDock() {
 
   return G(
     'building-dock',
-    `class="location landmark" data-location="dock" data-name="${loc.name}" data-anchor="${layPt(loc.x, loc.y)}" data-deck="1616,1268,252,140 1684,1408,116,128"`,
+    `class="location landmark" data-location="dock" data-name="${loc.name}" data-anchor="${layPt(loc.x, loc.y)}" data-deck="2020,1585,315,175 2105,1760,145,160"`,
     o,
   );
 }
@@ -2948,7 +2948,7 @@ function buildPark() {
 
   return G(
     'building-park',
-    `class="location landmark" data-location="park" data-name="${loc.name}" data-anchor="${layPt(loc.x, loc.y)}" data-lawn="168,1158,504,228"`,
+    `class="location landmark" data-location="park" data-name="${loc.name}" data-anchor="${layPt(loc.x, loc.y)}" data-lawn="210,1447.5,630,285"`,
     o,
   );
 }
@@ -3282,7 +3282,7 @@ function buildDecor() {
 }
 
 /* ------------------------------------------------------------------ *
- *  高分辨率专用工具（内部按旧 1800×1200 成品像素书写；HR 统一经 RAWS 放大到 2400×1600）
+ *  高分辨率专用工具（内部按旧 1800×1200 成品像素书写；HR 统一经 RAWS 放大到 3000×2000）
  *  HD/HE/HRR/littleFlowerHR 通过 HR 输出，坐标同样是旧 1800×1200 空间。
  *  hiTree/hiPine/meadowHR 接收设计坐标，内部用 ARTS（=1.5）换算到旧成品空间再交给 HR。
  * ------------------------------------------------------------------ */
@@ -3479,7 +3479,7 @@ function fenceY(x, y0, y1, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ *
- *  草地底色（旧 1800×1200 精细坐标书写，HR 统一放大到 2400×1600）
+ *  草地底色（旧 1800×1200 精细坐标书写，HR 统一放大到 3000×2000）
  * ------------------------------------------------------------------ */
 function buildGroundV2() {
   const rnd = mulberry32(0x1800c0de);
@@ -4116,9 +4116,9 @@ function buildMapSvg() {
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${OUT_W}" height="${OUT_H}" viewBox="0 0 ${OUT_W} ${OUT_H}" shape-rendering="crispEdges" text-rendering="geometricPrecision" role="img" aria-labelledby="map-title map-desc">`,
   );
-  parts.push(`<title id="map-title">纯纯镇 · 手绘像素小镇地图 · 2400×1600</title>`);
+  parts.push(`<title id="map-title">纯纯镇 · 手绘像素小镇地图 · 3000×2000</title>`);
   parts.push(
-    `<desc id="map-desc">纯纯镇全景（2400×1600 精细版）：北侧是纯纯公寓、纸页创业与铁树创业，主街两侧是街角创业与叮当创业，镇中心是喷泉广场，南侧沿河是河畔公园、石桥与星光码头；镇中 8 块可建设空地保持为清空的草坪地块。所有地点、道路与地块锚点均直接使用 shared/layout.mjs 的 2400×1600 坐标（1800×1200 版整体 4/3 等比放大；街角创业局部下移 40px 摊开）。</desc>`,
+    `<desc id="map-desc">纯纯镇全景（3000×2000 精细版）：北侧是纯纯公寓、纸页创业与铁树创业，主街两侧是街角创业与叮当创业，镇中心是喷泉广场，南侧沿河是河畔公园、石桥与星光码头；镇中 8 块可建设空地保持为清空的草坪地块。所有地点、道路与地块锚点均直接使用 shared/layout.mjs 的 3000×2000 坐标（1800×1200 版整体 4/3 等比放大；街角创业局部下移 40px 摊开）。</desc>`,
   );
   parts.push(G('ground', '', buildGroundV2()));
   parts.push(buildPlots());

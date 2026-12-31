@@ -16,7 +16,17 @@ export function workplaceFor(identity=''){
 
 // 一天 24 小时的软作息。居民仍由模型决定，但会知道“这个时间通常该做什么”。
 export function routineFor(resident){
-  if(resident?.townId==='xing')return [{start:0,end:1440,label:'在星港镇生活',place:'xing'}];
+  if(resident?.townId&&resident.townId!=='chun'){
+    const t=resident.townId;
+    return [
+      {start:0,end:420,label:'睡觉',place:`${t}-home`},
+      {start:420,end:540,label:'起床、早餐、整理自己',place:`${t}-home`},
+      {start:540,end:720,label:'去广场和市集看看',place:`${t}-plaza`},
+      {start:720,end:1080,label:'在岛上做事、见人、去码头吹风',place:`${t}-market`},
+      {start:1080,end:1320,label:'回家或去公园走走',place:`${t}-park`},
+      {start:1320,end:1440,label:'回家休息',place:`${t}-home`}
+    ];
+  }
   const home=resident?.homeId||'home';
   const work=workplaceFor(resident?.job||resident?.identity);
   const workPlace=work.place;

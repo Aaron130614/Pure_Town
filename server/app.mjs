@@ -9,12 +9,12 @@ import {AiError,apiSummary,chatEndpoint,chatJson,hasAnyApi,ollamaEndpoint,resolv
 import {hashPassword,verifyPassword,validateDisplayName,validatePassword,validateUsername} from './auth.mjs';
 import {allLocations} from '../shared/layout.mjs';
 import {characterDraftMessages,assistantMessages} from './prompts.mjs';
-import {economyStats} from '../shared/economy.mjs';
+import {economyStats,stockPrice,stockMarketView} from '../shared/economy.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='9.0.0';
+export const APP_VERSION='10.0.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -101,10 +101,14 @@ function stateResident(r,user,owners,companies=[]){
     const inv=(c.investors||[]).find(x=>x.id===r.id);
     return {companyId:c.id,companyName:c.name,stake:Number(inv?.stake)||0,amount:Number(inv?.amount)||0};
   });
+  const stocks=(Array.isArray(r.stocks)?r.stocks:[]).map(h=>{
+    const c=companies.find(x=>x.id===h.companyId);
+    return c?{companyId:c.id,companyName:c.name,shares:Number(h.shares)||0,price:stockPrice(c)}:null;
+  }).filter(Boolean);
   return {
     id:r.id,ownerId:r.ownerId,ownerName:r.aiManaged?'AI 自治镇':(owners.get(r.ownerId)||'纯纯镇'),
     owned,canEdit:!r.aiManaged&&owned,canChat:!r.aiManaged&&!r.isChild,
-    aiManaged:!!r.aiManaged,aiCreated:!!r.aiCreated,townId:r.townId||'chun',
+    aiManaged:!!r.aiManaged,aiCreated:!!r.aiCreated,investor:!!r.investor,townId:r.townId||'chun',
     enthusiasm:Math.round(Number(r.enthusiasm)||68),
     name:r.name,identity:r.identity,job:r.job||r.identity,age:r.age,personality:r.personality,interests:r.interests||[],
     speaking:r.speaking,goal:r.goal,secret:(!r.aiManaged&&owned)?(r.secret||''):'',
@@ -127,9 +131,10 @@ function stateResident(r,user,owners,companies=[]){
       investors:(company.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
       sign:company.sign?{text:company.sign.text,hungClock:company.sign.hungClock||0,hungBy:company.sign.hungBy||null}:null,
       promoUntil:Number(company.promoUntil)||0,promoBoost:Number(company.promoBoost)||0,
-      totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0
+      totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0,customers:Math.round(Number(company.customers)||0)
     }:null,
     holdings,
+    stocks,
     companyAmbition:r.companyAmbition||'',
     mainline:r.core||null,
     jobChanges:r.jobChanges||0,
@@ -145,7 +150,7 @@ function companyView(world){
     id:c.id,name:c.name,type:c.type,product:c.product,price:c.price,ownerId:c.ownerId,
     ownerName:(world.residents||[]).find(r=>r.id===c.ownerId)?.name||'已离开',
     locationId:c.locationId||'home',locationName:placeLabel(c.locationId||'home'),
-    reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,
+    reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,customers:Math.round(Number(c.customers)||0),
     branches:(c.branches||[]).map(id=>({id,name:placeLabel(id)})),
     investors:(c.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
     sign:c.sign?{text:c.sign.text,hungClock:c.sign.hungClock||0,hungBy:c.sign.hungBy||null}:null,
@@ -161,6 +166,8 @@ function economyView(world){
   return {
     ...stats,
     companies:companyView(world),
+    stockMarket:stockMarketView(world),
+    stockPool:Number(world.stockPool)||0,
     transactions:(world.transactions||[]).slice(0,60).map(t=>({...t,placeName:t.place?placeLabel(t.place):''}))
   };
 }
@@ -256,7 +263,7 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
   function sendStatic(req,res,pathname){
     let file=null;
     if(pathname==='/'||pathname==='/index.html')file=join(ROOT,'public','index.html');
-    else if(['/app.js','/style.css','/avatar.js','/buildings.js','/interior.js','/ui-icons.js'].includes(pathname))file=join(ROOT,'public',pathname.slice(1));
+    else if(['/app.js','/style.css','/avatar.js','/buildings.js','/interior.js','/ui-icons.js','/newyear.js'].includes(pathname))file=join(ROOT,'public',pathname.slice(1));
     else if(pathname.startsWith('/assets/')){
       const name=pathname.slice('/assets/'.length);
       if(!/^[A-Za-z0-9._-]+$/.test(name))return false;

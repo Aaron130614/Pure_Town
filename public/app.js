@@ -6,6 +6,7 @@ import {isIndoorLocation,interiorFor,residentFloorIndex} from '/shared/interiors
 import {interiorFloorSvg,interiorFloorSpots,interiorFloorObjects,FLOOR_WIDTH,FLOOR_HEIGHT} from '/interior.js';
 import {uiIconSvg,uiIconName,hydrateUiIcons} from '/ui-icons.js';
 import {AI_TOWN} from '/shared/towns.mjs';
+import {initNewYear} from '/newyear.js';
 
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -14,6 +15,9 @@ const ACT_LABEL={sleep:'睡觉',eat:'吃东西',social:'聊天',read:'阅读',ex
 let state=null,stateAt=0,publicInfo=null,serverDown=false;
 let authMode='login',activeTab='feed',selectedId='',locationFilter='',residentSearch='';
 let economySig='';
+let econFoldInit=false;
+let activeMapTown='chun',activeAiTownId=AI_TOWN.id;
+let networkZoom=1,networkControlsBound=false;
 let editorId='',editorAppearance=normalizeAppearance({});
 let feedFilter='all',talkFilter='all',networkFocusId='';
 let aiDraftBusy=false,aiDraftSeq=0,editorDraft=null;
@@ -285,6 +289,7 @@ function enterApp(next){
   $('authScreen').hidden=true;
   $('app').hidden=false;
   document.body.classList.remove('booting');
+  initNewYear();
   selectedId='';locationFilter='';residentSearch='';activeTab='feed';feedFilter='all';talkFilter='all';networkFocusId='';chatResidentId='';chatSending=false;chatDraft='';chatSig='';buildingSig='';interiorObjectState=new Map();interiorUseNote='';interiorView={id:'',floor:0};
   resetAssistant();
   renderHeader();renderBanner();renderMap();setActiveTab('feed');resetMapView();
@@ -360,13 +365,23 @@ function placeLabel(id){
 }
 function renderMap(){
   if(!state)return;
-  const empty=state.residents.length===0;
+  const aiTown=(state.world?.towns||[]).find(t=>t.id===activeMapTown&&t.id!=='chun')||null;
+  if(activeMapTown!=='chun'&&!aiTown)activeMapTown='chun';
+  const mainStage=$('mapStage'),aiStage=$('aiMapStage');
+  if(mainStage)mainStage.hidden=!!aiTown;
+  if(aiStage)aiStage.hidden=!aiTown;
+  const tools=document.querySelector('.mapTools');if(tools)tools.hidden=!!aiTown;
+  const title=$('mapTownTitle');if(title)title.textContent=aiTown?aiTown.name:'纯纯镇';
+  const hint=$('mapHint');if(hint)hint.textContent=aiTown?'星港镇地图（居民与公司信息在右侧「AI镇」栏查看）':'点击建筑进入平面图 · 点击户外居民查看档案 · 点击户外地点筛选';
+  renderMapSwitch();
+  if(aiTown){renderAiMap(aiTown);return;}
+  const empty=state.residents.filter(r=>loc(r.location)?.townId==='chun').length===0;
   $('mapEmpty').hidden=!empty;
   if(empty){
     $('mapEmptyTitle').textContent='镇子还很安静';
     $('mapEmptyText').textContent='还没有居民。点击「创建角色」，让第一位居民搬进来吧。';
   }
-  const indoor=state.residents.filter(r=>r.location!==AI_TOWN.id&&!r.moving&&isIndoorLocation(state.world,r.location)).length;
+  const indoor=state.residents.filter(r=>loc(r.location)?.townId==='chun'&&!r.moving&&isIndoorLocation(state.world,r.location)).length;
   const note=$('mapIndoorNote');
   if(note){
     note.hidden=indoor===0;
@@ -379,6 +394,36 @@ function renderMap(){
   syncTownLinks();
   computeMapSlots();
   syncActors();
+}
+function renderMapSwitch(){
+  const el=$('mapTownSwitch');
+  if(!el)return;
+  if(!el.dataset.built){
+    el.addEventListener('click',e=>{const button=e.target.closest('[data-map-town]');if(button)setMapTown(button.dataset.mapTown)});
+    el.dataset.built='1';
+  }
+  const towns=[{id:'chun',name:'纯纯镇'},...(state.world?.towns||[]).filter(t=>t&&t.id!=='chun')];
+  el.innerHTML=towns.map(t=>`<button type="button" class="mapTownBtn${activeMapTown===t.id?' on':''}" data-map-town="${esc(t.id)}">${esc(t.name)}</button>`).join('');
+}
+function setMapTown(id){
+  if(!id||id===activeMapTown)return;
+  activeMapTown=id;
+  if(id!=='chun')activeAiTownId=id;
+  if(id!=='chun'&&activeTab!=='xing')setActiveTab('xing');
+  resetMapView();
+  renderMap();
+  renderSidebar();
+}
+function handleAiMapPlaceClick(id){
+  locationFilter=locationFilter===id?'':id;
+  setActiveTab('residents');
+  renderSidebar();
+}
+function renderAiMap(town){
+  if(!state)return;
+  for(const id of ['aiPlaceLayer','aiActorLayer','aiSignLayer']){const el=$(id);if(el)el.innerHTML='';}
+  const note=$('aiMapNote');if(note){note.textContent='';note.hidden=true;}
+  const img=$('aiMapImage');if(img)img.alt=`${town.name}像素地图`;
 }
 function syncPlaces(){
   const layer=$('placeLayer');
@@ -426,12 +471,12 @@ function syncBaseHits(){
 function mapSlotMetrics(){
   const vw=Math.max(320,$('mapViewport')?.clientWidth||980);
   const u=MAP.width/vw;
-  // Larger rings + spacing than the old 46/62 layout so co-located residents spread out.
-  return {u,dx:54*u,dy:74*u,cx:46*u,cy:60*u,marginX:22*u,marginTop:74*u,marginBottom:12*u};
+  // 紧凑站位：镇民不再强制互相间隔，人数由服务端地点上限控制。
+  return {u,dx:46*u,dy:62*u,cx:38*u,cy:50*u,marginX:22*u,marginTop:74*u,marginBottom:12*u};
 }
 function mapForbiddenZones(m){
   const zones=[];
-  const locations=(state?.world?.locations||LOCATIONS).filter(l=>!l.virtual);
+  const locations=(state?.world?.locations||LOCATIONS).filter(l=>!l.virtual&&(l.townId||'chun')==='chun');
   const buildings=state?.world?.buildings||[];
   for(const l of locations){
     // Keep roughly one character body of clear space around each anchor/sign.
@@ -458,14 +503,14 @@ function computeMapSlots(){
   mapSlots=new Map();
   if(!state)return;
   const m=mapSlotMetrics();
-  const offsets=[];
-  for(let dy=-16;dy<=16;dy++)for(let dx=-18;dx<=18;dx++)offsets.push([dx,dy,Math.hypot(dx,dy)]);
-  offsets.sort((a,b)=>a[2]-b[2]||Math.abs(a[1])-Math.abs(b[1])||a[0]-b[0]);
+  // 取消镇民之间的“必须间隔”：每个人只在所属地点附近取一个固定小偏移，
+  // 不再为了避免互相靠近而被推到远处/角落。人数由服务端的地点上限控制。
+  const fan=[[0,0],[-1,0],[1,0],[-2,0],[2,0],[0,-1],[-1,-1],[1,-1],[-2,-1],[2,-1],[0,1],[-1,1],[1,1]];
   const zones=mapForbiddenZones(m);
   const blocked=(x,y)=>zones.some(z=>x>z.x&&x<z.x+z.w&&y>z.y&&y<z.y+z.h);
   const entries=[];
   for(const r of state.residents){
-    if(r.location===AI_TOWN.id||r.moving||isIndoorLocation(state.world,r.location))continue;
+    if(loc(r.location)?.townId!=='chun'||r.moving||isIndoorLocation(state.world,r.location))continue;
     entries.push({id:r.id,locId:r.location});
   }
   const groups=new Map();
@@ -473,30 +518,29 @@ function computeMapSlots(){
     if(!groups.has(e.locId))groups.set(e.locId,[]);
     groups.get(e.locId).push(e);
   }
-  const placed=[];
   const ordered=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   for(const [locId,list] of ordered){
     const anchor=loc(locId)||LOCATIONS[0];
+    const used=new Set();
+    let fallbackIndex=0;
     for(const e of list){
       let picked=null;
-      for(const [gx,gy] of offsets){
+      let pickedIdx=-1;
+      for(let i=0;i<fan.length;i++){
+        if(used.has(i))continue;
+        const [gx,gy]=fan[i];
         const x=anchor.x+gx*m.dx,y=anchor.y+gy*m.dy;
         if(x<m.marginX||x>MAP.width-m.marginX||y<m.marginTop||y>MAP.height-m.marginBottom)continue;
         if(blocked(x,y))continue;
-        if(placed.some(p=>Math.abs(p.x-x)<m.cx&&Math.abs(p.y-y)<m.cy))continue;
-        picked={x,y};break;
+        picked={x,y};pickedIdx=i;break;
       }
-      // Extremely dense cases: fall back to the first shifted point outside the building zone.
       if(!picked){
-        for(const [gx,gy] of offsets){
-          const x=anchor.x+gx*m.dx,y=anchor.y+gy*m.dy;
-          if(x<m.marginX||x>MAP.width-m.marginX||y<m.marginTop||y>MAP.height-m.marginBottom)continue;
-          if(blocked(x,y))continue;
-          picked={x,y};break;
-        }
+        while(used.has(fallbackIndex))fallbackIndex=(fallbackIndex+1)%fan.length;
+        const [gx,gy]=fan[fallbackIndex];
+        picked={x:Math.max(m.marginX,Math.min(MAP.width-m.marginX,anchor.x+gx*m.dx)),y:Math.max(m.marginTop,Math.min(MAP.height-m.marginBottom,anchor.y+gy*m.dy))};
+        pickedIdx=fallbackIndex;
       }
-      if(!picked)picked={x:Math.max(m.marginX,Math.min(MAP.width-m.marginX,anchor.x)),y:Math.max(m.marginTop,Math.min(MAP.height-m.marginBottom,anchor.y))};
-      placed.push(picked);
+      used.add(pickedIdx);
       mapSlots.set(e.id,picked);
     }
   }
@@ -530,7 +574,7 @@ function syncBuildings(){
   if(!state)return;
   const layer=$('buildingLayer');
   const dyn=(state.world?.locations||[]).filter(l=>PLOTS.some(p=>p.id===l.id));
-  const sig=JSON.stringify([dyn.map(l=>[l.id,l.name,l.kind,l.built,l.plotId]),state.world?.buildings?.map(b=>[b.plotId,b.kind,b.name,b.built])]);
+  const sig=JSON.stringify([dyn.map(l=>[l.id,l.name,l.kind,l.built,l.plotId]),state.world?.buildings?.map(b=>[b.plotId,b.kind,b.name,b.built,b.style])]);
   const changed=sig!==buildingSig;
   if(changed)buildingSig=sig;
   const list=[];
@@ -541,7 +585,7 @@ function syncBuildings(){
       list.push(`<button type="button" class="plotMarker" data-place="${esc(l.id)}" style="${pos}" title="${esc(l.name)}：${esc(l.desc||'')}"><span class="plotMark">${uiIconSvg('plus')}</span><span class="plotLabel">${esc(l.name)}</span></button>`);
     }else{
       const buildingState=b.built?'':'under-construction';
-      list.push(`<button type="button" class="dynBuilding ${buildingState}" data-place="${esc(l.id)}" style="${pos}" title="${esc(b.name)} · ${esc(l.desc||'')}">${buildingSvg(l.kind,{name:b.name})}<span class="dynLabel">${b.built?'':uiIconSvg('construction')}${esc(b.name)}</span>${b.built?'':'<span class="buildTag">施工中</span>'}</button>`);
+      list.push(`<button type="button" class="dynBuilding ${buildingState}" data-place="${esc(l.id)}" style="${pos}" title="${esc(b.name)} · ${esc(l.desc||'')}">${buildingSvg(l.kind,{name:b.name,style:b.style||''})}<span class="dynLabel">${b.built?'':uiIconSvg('construction')}${esc(b.name)}</span>${b.built?'':'<span class="buildTag">施工中</span>'}</button>`);
     }
   }
   if(changed)layer.innerHTML=list.join('');
@@ -572,9 +616,9 @@ function syncCompanySigns(){
     const p=placeLabel(locId);
     if(!p)continue;
     const sorted=[...list].sort((a,b)=>(Number(b.totalRevenue)||0)-(Number(a.totalRevenue)||0)||(Number(b.reputation)||0)-(Number(a.reputation)||0));
-    const shown=sorted.slice(0,3);
+    const shown=sorted.slice(0,1);
     const more=sorted.length-shown.length;
-    const signs=shown.map(c=>`<button type="button" class="companySign" data-sign-owner="${esc(c.ownerId||'')}" title="${esc(c.sign?.text||c.name)} · 老板 ${esc(c.ownerName||'')} · 点击查看老板"><span class="companySignNail"></span><span class="companySignText">${esc(c.sign?.text||c.name)}</span></button>`).join('')+(more>0?`<span class="companySignMore">+${more}</span>`:'');
+    const signs=shown.map(c=>`<button type="button" class="companySign" data-sign-owner="${esc(c.ownerId||'')}" title="${esc(c.sign?.text||c.name)} · 老板 ${esc(c.ownerName||'')} · 点击查看老板"><span class="companySignNail"></span><span class="companySignText">${esc(c.sign?.text||c.name)}</span></button>`).join('')+(more>0?`<span class="companySignMore" title="另有 ${more} 家公司的招牌">+${more}</span>`:'');
     html.push(`<div class="companySigns" style="left:${p.x.toFixed(2)}%;top:calc(${p.y.toFixed(2)}% - 10px)">${signs}</div>`);
   }
   layer.innerHTML=html.join('');
@@ -589,7 +633,7 @@ function syncTownLinks(){
       const button=e.target.closest('[data-town-link]');
       if(!button)return;
       e.stopPropagation();
-      setActiveTab(button.dataset.townLink);
+      setMapTown(button.dataset.townLink);
     });
     layer.dataset.built='1';
   }
@@ -605,7 +649,7 @@ function syncTownLinks(){
 function syncActors(){
   if(!state)return;
   const layer=$('actorLayer');
-  const visible=state.residents.filter(r=>r.location!==AI_TOWN.id&&(r.moving||!isIndoorLocation(state.world,r.location)));
+  const visible=state.residents.filter(r=>loc(r.location)?.townId==='chun'&&(r.moving||!isIndoorLocation(state.world,r.location)));
   const ids=new Set(visible.map(r=>r.id));
   for(const [id,el] of actorEls){
     if(!ids.has(id)){el.remove();actorEls.delete(id)}
@@ -704,11 +748,7 @@ function paint(){
 }
 /* ---------------- map zoom / pan ---------------- */
 function clampMapPan(){
-  const box=$('mapViewport');if(!box)return;
-  const w=box.clientWidth,h=box.clientHeight;
-  mapPanX=Math.min(0,Math.max(w*(1-mapZoom),mapPanX));
-  mapPanY=Math.min(0,Math.max(h*(1-mapZoom),mapPanY));
-  if(mapZoom<=1){mapPanX=0;mapPanY=0}
+  // 无限边界：不再限制拖动范围。
 }
 function applyMapTransform(){
   clampMapPan();
@@ -795,9 +835,10 @@ function setActiveTab(tab){
 }
 function renderSidebar(){
   if(!state)return;
-  $('residentTabCount').textContent=state.residents.length;
-  $('residentCount').textContent=state.residents.length;
-  if($('xingTabCount'))$('xingTabCount').textContent=state.residents.filter(r=>r.townId===AI_TOWN.id).length;
+  const mainResidents=state.residents.filter(r=>!r.aiManaged);
+  $('residentTabCount').textContent=mainResidents.length;
+  $('residentCount').textContent=mainResidents.length;
+  if($('xingTabCount'))$('xingTabCount').textContent=state.residents.filter(r=>r.townId===activeAiTownId).length;
   $('myCount').textContent=state.me.ownedCount?`· 我的 ${state.me.ownedCount} 位`:'';
   $('talkCount').textContent=state.conversations.length?state.conversations.length+' 场':'';
   $('sideSearchBox').hidden=activeTab!=='residents';
@@ -824,37 +865,58 @@ function renderLocationFilterClick(){
     locationFilter='';renderSidebar();syncPlaces();
   };
 }
+function initAiFolds(pane){
+  if(!pane)return;
+  pane.querySelectorAll('.aiTownBlock').forEach((sec,idx)=>{
+    if(sec.dataset.foldReady)return;
+    const h=sec.querySelector(':scope > h4');if(!h)return;
+    sec.dataset.foldReady='1';sec.classList.add('foldable');
+    const keep=/居民/.test(h.textContent||'');
+    if(!keep)sec.classList.add('collapsed');
+    h.addEventListener('click',()=>sec.classList.toggle('collapsed'));
+  });
+}
 function renderXing(){
   if(!state)return;
   const pane=$('xingPane');
   if(!pane)return;
-  const town=(state.world?.towns||[]).find(t=>t.id===AI_TOWN.id);
-  if(!town){pane.innerHTML='<p class="emptyNote">星港镇尚未建立。</p>';return;}
-  const residents=state.residents.filter(r=>r.townId===AI_TOWN.id);
-  const visitors=state.residents.filter(r=>r.townId!==AI_TOWN.id&&r.location===AI_TOWN.id);
-  const companies=(state.world?.companies||[]).filter(c=>c.locationId===AI_TOWN.id&&c.status!=='closed');
+  const aiTowns=(state.world?.towns||[]).filter(t=>t.id!=='chun');
+  if(!aiTowns.length){pane.innerHTML='<p class="emptyNote">还没有 AI 自治镇。</p>';return;}
+  let town=aiTowns.find(t=>t.id===activeAiTownId)||aiTowns[0];
+  if(activeAiTownId!==town.id)activeAiTownId=town.id;
+  const residents=state.residents.filter(r=>r.townId===town.id);
+  const visitors=state.residents.filter(r=>r.townId!==town.id&&loc(r.location)?.townId===town.id);
+  const companies=(state.world?.companies||[]).filter(c=>c.status!=='closed'&&loc(c.locationId)?.townId===town.id);
   const trips=(state.events||[]).filter(e=>e.type==='travel').slice(0,12);
   const routes=(AI_TOWN.routes||[]).map(r=>`<div class="aiRoute"><b>${esc(r.name)}</b><span>${esc(r.desc)}</span></div>`).join('');
+  const places=(state.world?.locations||[]).filter(l=>l.townId===town.id);
+  const placeRows=places.map(p=>{const occ=state.residents.filter(r=>r.location===p.id).length;return `<div class="aiPlaceRow"><div><b>${esc(p.name)}</b><span class="soft">${fmtAmount(occ)} 人在场</span></div><p>${esc(p.desc||'')}</p></div>`}).join('');
   const personCard=r=>`<button type="button" class="resCard aiPerson" data-resident="${esc(r.id)}">
     <span class="resAvatar">${avatar(r)}</span>
     <span class="resInfo">
-      <span class="resLine"><span class="resName">${esc(r.name)}</span><span class="ownerTag ai">AI 自治</span>${statusPill(r)}</span>
-      <span class="resMeta"><span class="resMetaText">${esc(r.job||r.identity||'镇民')} · ${esc(loc(r.location)?.name||'星港镇')} · 热情 ${fmtAmount(r.enthusiasm||68)}</span></span>
+      <span class="resLine"><span class="resName">${esc(r.name)}</span><span class="ownerTag ai">AI 自治</span>${r.aiGenerated?'<span class="ownerTag ai">现场生成</span>':''}${statusPill(r)}</span>
+      <span class="resMeta"><span class="resMetaText">${esc(r.job||r.identity||'镇民')} · ${esc(loc(r.location)?.name||town.name)} · 热情 ${fmtAmount(r.enthusiasm||68)}</span></span>
       <span class="resAction">${esc(r.action||'正在想下一步…')}${r.company?' · 公司：「'+esc(r.company.name)+'」':''}</span>
     </span>
   </button>`;
   const tripRows=trips.length?trips.map(e=>`<div class="aiTrip"><span>D${timeParts(e.clock).day} ${pad(timeParts(e.clock).hour)}:${pad(timeParts(e.clock).minute)}</span><p>${esc(e.text)}</p></div>`).join(''):'<p class="emptyNote">还没有跨镇往来。居民会用跨海大桥、码头渡轮或跨海铁路来往。</p>';
-  const companyRows=companies.length?companies.map(c=>`<div class="aiCompany"><b>${esc(c.name)}</b><span class="soft">${esc(c.ownerName||'')} · 招牌「${esc(c.sign?.text||c.name)}」 · 营收 ${coinIcon(11)}${fmtAmount(c.totalRevenue)}</span></div>`).join(''):'<p class="emptyNote">星港镇还没有公司；AI 居民正在自己决定要不要创业。</p>';
+  const companyRows=companies.length?companies.map(c=>`<div class="aiCompany"><b>${esc(c.name)}</b><span class="soft">${esc(c.ownerName||'')} · 招牌「${esc(c.sign?.text||c.name)}」 · 客户 ${fmtAmount(c.customers||0)} · 股东 ${fmtAmount((c.investors||[]).length)} · 营收 ${coinIcon(11)}${fmtAmount(c.totalRevenue)}</span></div>`).join(''):'<p class="emptyNote">${esc(town.name)}还没有公司；AI 居民正在自己决定要不要创业。</p>';
+  const townTabs=aiTowns.map(t=>`<button type="button" class="aiTownTab${t.id===town.id?' on':''}" data-map-town="${esc(t.id)}">${esc(t.name)}</button>`).join('');
   pane.innerHTML=`
     <div class="paneHead"><div><b>${esc(town.name)}</b> <span class="ownerTag ai">AI 完全自治</span></div><span class="soft">${residents.length} 位居民 · ${companies.length} 家公司</span></div>
+    <div class="aiTownTabs">${townTabs}</div>
     <div class="aiTownIntro"><p>${esc(town.motto||'')}</p><p class="soft">${esc(town.description||'')}</p></div>
-    <div class="aiTownWarning">玩家完全无权干涉星港镇：不能创建、编辑、移除、对话或控制这里的居民；他们由 AI 自己创建、自己生活、自己经营公司。你只能观察和看他们来往。</div>
-    <section class="aiTownBlock"><h4>跨镇连接</h4><div class="aiRoutes">${routes}</div></section>
-    <section class="aiTownBlock"><h4>星港镇居民 <span class="soft">${residents.length} 位</span></h4><div class="aiTownPeople">${residents.map(personCard).join('')||'<p class="emptyNote">还没有居民。</p>'}</div></section>
-    ${visitors.length?`<section class="aiTownBlock"><h4>来访纯纯镇的居民 <span class="soft">${visitors.length} 位</span></h4><div class="aiTownPeople">${visitors.map(personCard).join('')}</div></section>`:''}
-    <section class="aiTownBlock"><h4>星港镇公司 <span class="soft">${companies.length} 家</span></h4><div class="aiCompanyList">${companyRows}</div></section>
+    <div class="aiTownWarning">玩家完全无权干涉 AI 镇：不能创建、编辑、移除、对话或控制这里的居民；他们由 AI 自己创建、自己生活、自己经营公司。你只能观察和看他们来往。</div>
+    <section class="aiTownBlock"><h4>本镇地图</h4><button type="button" class="small primary" data-map-town="${esc(town.id)}">在左侧地图查看 ${esc(town.name)}</button><div class="aiRoutes">${routes}</div></section>
+    <section class="aiTownBlock"><h4>本镇地点 <span class="soft">${places.length} 处</span></h4><div class="aiPlaceList">${placeRows||'<p class="emptyNote">还没有地点。</p>'}</div></section>
+    <section class="aiTownBlock"><h4>本镇居民 <span class="soft">${residents.length} 位</span></h4><div class="aiTownPeople">${residents.map(personCard).join('')||'<p class="emptyNote">还没有居民。</p>'}</div></section>
+    ${visitors.length?`<section class="aiTownBlock"><h4>来访居民 <span class="soft">${visitors.length} 位</span></h4><div class="aiTownPeople">${visitors.map(personCard).join('')}</div></section>`:''}
+    <section class="aiTownBlock"><h4>本镇公司 <span class="soft">${companies.length} 家</span></h4><div class="aiCompanyList">${companyRows}</div></section>
     <section class="aiTownBlock"><h4>最近跨镇来往</h4><div class="aiTripList">${tripRows}</div></section>`;
+  initAiFolds(pane);
   pane.onclick=e=>{
+    const townBtn=e.target.closest('[data-map-town]');
+    if(townBtn){setMapTown(townBtn.dataset.mapTown);renderSidebar();return}
     const card=e.target.closest('[data-resident]');
     if(card)openResident(card.dataset.resident);
   };
@@ -862,7 +924,7 @@ function renderXing(){
 function renderResidents(){
   const list=$('residentList');
   const top=$('residentsPane').scrollTop;
-  let rows=[...state.residents];
+  let rows=[...state.residents].filter(r=>!r.aiManaged);
   if(locationFilter)rows=rows.filter(r=>locationFilter==='moving'?r.moving:r.location===locationFilter);
   const q=residentSearch.trim().toLowerCase();
   if(q)rows=rows.filter(r=>[r.name,r.identity,r.job,r.homeName,loc(r.location)?.name,r.lastFacility?.name,r.lastFacility?.room,...residentStaffRoles(r).map(x=>`${x.label} ${x.locationName} ${x.title}`)].some(v=>String(v||'').toLowerCase().includes(q)));
@@ -878,7 +940,7 @@ function renderResidents(){
     return `<button type="button" class="resCard${r.id===selectedId?' selected':''}" data-resident="${esc(r.id)}">
       <span class="resAvatar">${avatar(r)}</span>
       <span class="resInfo">
-        <span class="resLine"><span class="resName">${esc(r.name)}</span>${r.owned?'<span class="ownerTag">我的</span>':''}${staffBadge(r)}${statusPill(r)}</span>
+        <span class="resLine"><span class="resName">${esc(r.name)}</span>${r.owned?'<span class="ownerTag">我的</span>':''}${r.investor?'<span class="ownerTag inv">投资者</span>':''}${staffBadge(r)}${statusPill(r)}</span>
         <span class="resMeta"><span class="resMetaText">${esc(r.job||r.identity||'镇民')} · ${esc(at)}</span></span>
         <span class="resTags">${walletChips(r)}${facility?`<span class="facilityTag" title="${esc(facilityTitle)}">用了${esc(facility.name||'设施')}</span>`:''}</span>
         <span class="resAction">${esc(r.status==='thinking'?'正在想下一步…':r.status==='error'?('卡住了：'+(r.error||'模型没有回应')):r.action||'发着呆')}</span>
@@ -987,6 +1049,7 @@ function renderEconomy(){
   const pane=$('economyPane');
   const top=pane?pane.scrollTop:0;
   const openDetails=new Set([...body.querySelectorAll('details[data-econ-details]')].filter(d=>d.open).map(d=>d.dataset.econDetails));
+  if(!econFoldInit){econFoldInit=true;openDetails.add('companies');}
   body.innerHTML=economyHtml(e,openDetails);
   for(const details of body.querySelectorAll('details[data-econ-details]'))details.open=openDetails.has(details.dataset.econDetails);
   if(pane)pane.scrollTop=top;
@@ -995,6 +1058,7 @@ function economyHtml(e,openDetails){
   const currency=e?.currency||{};
   const curName=currency.name||'纯纯币';
   const companies=Array.isArray(e?.companies)?e.companies:[];
+  const stockMarket=Array.isArray(e?.stockMarket)?e.stockMarket:[];
   const txs=Array.isArray(e?.transactions)?e.transactions:[];
   const notice=e?'':'<p class="econNotice">经济数据暂未就绪，先显示“暂无”；账本上线后会自动刷新。</p>';
   // The server may expose the full ledger count; fall back to the recent slice.
@@ -1035,29 +1099,38 @@ function economyHtml(e,openDetails){
       </span>
     </button>`;
   }).join('');
-  const residentsHtml=`<section class="econSection">
-    <div class="econSectionHead"><h3>居民钱包</h3><span class="soft">按综合余额从高到低</span></div>
+  const residentsHtml=`<details class="econSection" data-econ-details="residents">
+    <summary class="econSectionHead"><h3>居民钱包</h3><span class="soft">按综合余额从高到低</span></summary>
     ${residentRows?`<div class="econResidentList">${residentRows}</div>`:'<p class="emptyNote">镇上还没有居民。</p>'}
-  </section>`;
+  </details>`;
 
   const recent=sortedTransactions().slice(0,30);
-  const ledgerHtml=`<section class="econSection">
-    <div class="econSectionHead"><h3>最近交易账本</h3><span class="soft">${txs.length?`最近 ${Math.min(txs.length,30)} 条`:'实时'}</span></div>
+  const ledgerHtml=`<details class="econSection" data-econ-details="ledger">
+    <summary class="econSectionHead"><h3>最近交易账本</h3><span class="soft">${txs.length?`最近 ${Math.min(txs.length,30)} 条`:'实时'}</span></summary>
     ${recent.length?`<div class="txList">${recent.map(tx=>txRowHtml(tx)).join('')}</div>`:'<p class="emptyNote">还没有交易</p>'}
-  </section>`;
+  </details>`;
 
   const rankedCompanies=[...companies].sort((a,b)=>(Number(b.totalRevenue)||0)-(Number(a.totalRevenue)||0)||(Number(b.reputation)||0)-(Number(a.reputation)||0));
   const companyRows=rankedCompanies.map((c,i)=>`<div class="econCompany${i===0?' top':''}">
     <span class="econResName"><span class="companyRank">#${i+1}</span> ${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span>
     <span class="econResJob">${esc(c.type||'公司')} · ${esc(c.product||'')} · ${coinIcon(10)}${fmtAmount(c.price)}/单 · ${esc(c.locationName||'')}</span>
-    <span class="companyMeta">口碑 ${fmtAmount(c.reputation)} · 等级 ${fmtAmount(c.level)} · 分店 ${fmtAmount((c.branches||[]).length)} · 股东 ${fmtAmount((c.investors||[]).length)}${c.promoActive?` · 推广 +${Math.round((Number(c.promoBoost)||0)*100)}%`:''} · 成交 ${fmtAmount(c.totalSales)} 单 · 营收 ${coinIcon(10)}${fmtAmount(c.totalRevenue)}</span>
+    <span class="companyMeta" title="股东：${esc((c.investors||[]).map(x=>x.name).filter(Boolean).join('、')||'暂无')}">客户 ${fmtAmount(c.customers||0)} · 口碑 ${fmtAmount(c.reputation)} · 等级 ${fmtAmount(c.level)} · 分店 ${fmtAmount((c.branches||[]).length)} · 股东 ${fmtAmount((c.investors||[]).length)}${c.promoActive?` · 推广 +${Math.round((Number(c.promoBoost)||0)*100)}%`:''} · 成交 ${fmtAmount(c.totalSales)} 单 · 营收 ${coinIcon(10)}${fmtAmount(c.totalRevenue)}</span>
   </div>`).join('');
-  const companiesHtml=`<section class="econSection">
-    <div class="econSectionHead"><h3>小镇公司榜</h3><span class="soft">${companies.length?`按营收排序 · ${companies.length} 家在运营`:'居民可以直接开公司'}</span></div>
+  const companiesHtml=`<details class="econSection" data-econ-details="companies">
+    <summary class="econSectionHead"><h3>小镇公司榜</h3><span class="soft">${companies.length?`按营收排序 · ${companies.length} 家在运营`:'居民可以直接开公司'}</span></summary>
     ${companyRows?`<div class="econResidentList">${companyRows}</div>`:'<p class="emptyNote">还没有公司。居民们正在盘算自己的创业方向。</p>'}
-  </section>`;
+  </details>`;
 
-  return `${notice}${overview}${companiesHtml}${residentsHtml}${ledgerHtml}`;
+  const stockRows=stockMarket.map(s=>`<div class="econCompany">
+    <span class="econResName">${esc(s.companyName||'未命名公司')} <small class="soft">${esc(s.ownerName||'')}</small></span>
+    <span class="econResJob">股价 <b>${coinIcon(10)}${fmtAmount(s.price)}</b> / 股</span>
+  </div>`).join('');
+  const stocksHtml=`<details class="econSection" data-econ-details="stocks">
+    <summary class="econSectionHead"><h3>纯纯股市</h3><span class="soft">股价随口碑、等级、累计营收和成交涨跌</span></summary>
+    ${stockRows?`<div class="econResidentList">${stockRows}</div>`:'<p class="emptyNote">还没有可交易的股票。</p>'}
+  </details>`;
+
+  return `${notice}${overview}${companiesHtml}${stocksHtml}${residentsHtml}${ledgerHtml}`;
 }
 
 const REL_LINE_TYPES=[
@@ -1078,8 +1151,8 @@ const relationLineType=label=>{
 function renderNetwork(){
   const box=$('networkGraph');
   if(!box||!state)return;
-  const list=state.residents.filter(r=>!r.isChild);
-  if(!list.length){box.innerHTML='<p class="emptyNote">镇上还没有成年居民，暂时无法形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
+  const list=state.residents.filter(r=>!r.isChild&&!r.aiManaged);
+  if(!list.length){box.innerHTML='<p class="emptyNote">纯纯镇还没有成年居民，暂时无法形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
   if(networkFocusId&&!list.some(r=>r.id===networkFocusId))networkFocusId='';
   const W=352,H=300;
   const cx=W/2,cy=H/2,radius=Math.min(100,H/2-52);
@@ -1160,10 +1233,12 @@ function renderNetwork(){
     detail='<p class="netHint">点击上方居民或图中的节点，聚焦 TA 的有向关系；点击「查看档案」可打开居民档案。</p>';
   }
   box.innerHTML=`${chips}
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="居民关系网络">
-      <defs>${markers}</defs>
-      ${svgEdges}${nodes}
-    </svg>
+    <div class="networkZoomStage" style="transform:scale(${networkZoom})">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="居民关系网络">
+        <defs>${markers}</defs>
+        ${svgEdges}${nodes}
+      </svg>
+    </div>
     <div class="netLegend">
       ${REL_LINE_TYPES.map(t=>`<span class="netLegendItem"><i class="netLegendLine ${t.cls}"></i>${esc(t.label)}</span>`).join('')}
       <span class="netLegendNote">箭头由 A 指向 B；双向亲近为两条相反箭头 · ${drawnEdges.length} 条有向关系 · ${list.length} 位成年居民</span>
@@ -1183,6 +1258,15 @@ function renderNetwork(){
     e.preventDefault();
     networkFocusId=node.dataset.netFocus||'';renderNetwork();
   };
+  if(!networkControlsBound){
+    networkControlsBound=true;
+    const setZoom=v=>{networkZoom=Math.max(0.6,Math.min(3,Math.round(v*10)/10));renderNetwork()};
+    $('netZoomOut')?.addEventListener('click',()=>setZoom(networkZoom-0.2));
+    $('netZoomIn')?.addEventListener('click',()=>setZoom(networkZoom+0.2));
+    $('netZoomReset')?.addEventListener('click',()=>{networkZoom=1;renderNetwork()});
+    $('netFull')?.addEventListener('click',()=>{const pane=$('networkPane');if(!pane)return;if(document.fullscreenElement)document.exitFullscreen();else if(pane.requestFullscreen)pane.requestFullscreen();});
+    box.addEventListener('wheel',e=>{if(!e.ctrlKey&&Math.abs(e.deltaY)<2)return;e.preventDefault();setZoom(networkZoom+(e.deltaY<0?0.2:-0.2))},{passive:false});
+  }
 }
 
 /* ---------------- building interiors ---------------- */

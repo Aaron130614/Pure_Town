@@ -1,14 +1,14 @@
 import {randomUUID} from 'node:crypto';
-import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,routePointsIn,plotById} from '../shared/layout.mjs';
-import {normalizeAppearance} from '../shared/appearance.mjs';
+import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,routePointsIn,plotById,townIdOfLocation,locationCapacity} from '../shared/layout.mjs';
+import {normalizeAppearance,DEFAULT_APPEARANCE,appearanceSignature,uniqueAppearance,APPEARANCE_OPTIONS} from '../shared/appearance.mjs';
 import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,careerPresetFor,careerFamilies,mainlineRelated,mainlineDriftAllowed,companyAmbitionFor} from '../shared/life.mjs';
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
 import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
-import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE,COMPANY_PROMOTION} from '../shared/economy.mjs';
+import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE,COMPANY_PROMOTION,stockPrice} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
-import {AI_TOWN,AI_TOWN_PROFILES} from '../shared/towns.mjs';
+import {AI_TOWN,AI_TOWN_PROFILES,AI_TOWN_KEYS,aiTownLocations,aiTownDefaultPlaces} from '../shared/towns.mjs';
 
 const SIM_MINUTES_PER_SECOND=2;
 const MAX_TOTAL_RESIDENTS=48;
@@ -192,7 +192,7 @@ export class Engine{
         if(res.jobChanges===undefined){res.jobChanges=0;changed=true}
         if(res.lastJobChangeAt===undefined){res.lastJobChangeAt=0;changed=true}
       }
-      // 主线修复时，旧记忆/日记里属于其他职业主线的内容也会被清理，避免模型被旧目标带跑。
+      // v8.0.1：主线修复时，旧记忆/日记里属于其他职业主线的内容也会被清理，避免模型被旧目标带跑。
       if(!res.mainlineClean){
         this.#cleanLegacyMainline(res);
         changed=true;
@@ -258,13 +258,91 @@ export class Engine{
       company.promoBoost=clamp(Number(company.promoBoost)||0,0,COMPANY_PROMOTION.maxBoost);
     }
     if(this.#ensureAiTown())changed=true;
+    if(this.#ensureDistinctAppearances())changed=true;
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
       const company=this.world.companies.find(c=>c.id===res.companyId&&c.status==='active'&&c.ownerId===res.id);
       if(!company)res.companyId=null;
     }
+    if(this.#ensureInvestors())changed=true;
+    if(this.#migrateCompanyPlaces())changed=true;
+    if(this.#ensureCompanyCustomers())changed=true;
+    if(this.#seedShareholders())changed=true;
+    if(this.#rebalanceCapacity())changed=true;
+    if(this.#ensureNewYearGreeting())changed=true;
+    this.world.stockPool=Number(this.world.stockPool)||0;
+    for(const res of this.world.residents||[])if(!Array.isArray(res.stocks))res.stocks=[];
     ensureStaffing(this.world);
     if(changed)this.#touch();
+  }
+  #ensureInvestors(){
+    const all=this.world.residents||[];
+    const current=all.filter(r=>r.investor);
+    const target=6;
+    if(current.length>=target)return false;
+    const preferred=['平哥','老赵','小唐','毛毛','星野','海盐','桥桥','汐汐'];
+    const pool=all.filter(r=>!r.isChild&&!r.investor);
+    const picks=preferred.map(n=>pool.find(r=>r.name===n)).filter(Boolean);
+    for(const r of pool)if(picks.length<target-current.length&&!picks.includes(r))picks.push(r);
+    let changed=false;
+    for(const r of picks.slice(0,Math.max(0,target-current.length))){
+      r.investor=true;r.investorSince=this.world.clock;changed=true;
+      if((Number(r.money)||0)<120){r.money=120;changed=true}
+      this.#addMemory(r,'我开始留意镇上的公司，想用自己的积蓄入股，当个股东。','work',4);
+    }
+    return changed;
+  }
+  #startupPlaceFor(townId,type='',preferred=''){
+    const raw=String(preferred||'');
+    if(townId&&townId!=='chun'){
+      const allowed=AI_TOWN_KEYS.filter(k=>['market','studio','cafe'].includes(k)).map(k=>`${townId}-${k}`);
+      if(allowed.includes(raw))return raw;
+      if(/咖啡|餐|甜|烘焙|面包/.test(String(type)))return `${townId}-cafe`;
+      if(/编程|设计|摄影|写作|插画|游戏|内容|音乐|技术|软件|媒体/.test(String(type)))return `${townId}-studio`;
+      return `${townId}-market`;
+    }
+    if(['cafe','bookstore','gym','store'].includes(raw))return raw;
+    if(/咖啡|餐|甜|烘焙|面包/.test(String(type)))return 'cafe';
+    if(/健身|运动|体育|瑜伽/.test(String(type)))return 'gym';
+    if(/编程|设计|摄影|写作|插画|游戏|内容|音乐|技术|软件|媒体|教育|课程/.test(String(type)))return 'bookstore';
+    return 'store';
+  }
+  #migrateCompanyPlaces(){
+    let changed=false;
+    for(const company of this.world.companies||[]){
+      if(company.status==='closed')continue;
+      const owner=this.#resident(company.ownerId);
+      if(!owner)continue;
+      const cur=String(company.locationId||'');
+      const isHome=cur==='home'||cur===''||(owner.townId&&owner.townId!=='chun'&&cur===`${owner.townId}-home`);
+      if(isHome||(!owner.townId||owner.townId==='chun'?false:!cur.startsWith(owner.townId+'-'))){
+        const next=this.#startupPlaceFor(owner.townId,company.type,cur);
+        if(next!==cur){company.locationId=next;company.townId=townIdOfLocation(this.world,next);changed=true}
+      }
+    }
+    return changed;
+  }
+  #ensureDistinctAppearances(){
+    const defaultSig=appearanceSignature(DEFAULT_APPEARANCE);
+    const seen=new Set();
+    let changed=false;
+    this.world.residents=(this.world.residents||[]);
+    for(const [index,res] of this.world.residents.entries()){
+      const current=res.appearance?normalizeAppearance(res.appearance):null;
+      const sig=current?appearanceSignature(current):'';
+      const aiDefault=res.aiManaged&&(!current||sig===defaultSig||!res.appearance);
+      if(!current||aiDefault||seen.has(sig)){
+        for(let salt=0;salt<40;salt++){
+          const next=normalizeAppearance(uniqueAppearance(`${res.id||''}:${res.name||''}:${index}:${salt}`));
+          const nextSig=appearanceSignature(next);
+          if(seen.has(nextSig))continue;
+          res.appearance=next;seen.add(nextSig);changed=true;break;
+        }
+        continue;
+      }
+      res.appearance=current;seen.add(sig);
+    }
+    return changed;
   }
   #ensureAiTown(){
     if(!this.aiTownEnabled)return false;
@@ -280,6 +358,9 @@ export class Engine{
       this.world.towns.push(town);
       changed=true;
     }
+    if(!town.places||!Object.keys(town.places).length){town.places={...AI_TOWN.places};changed=true}
+    if(!Number.isFinite(Number(town.nextResidentAt))){town.nextResidentAt=this.world.clock+120;changed=true}
+    if(this.#migrateAiTownLocations())changed=true;
     const existing=(this.world.residents||[]).filter(r=>r.townId===AI_TOWN.id);
     if(!existing.length){
       for(const profile of AI_TOWN_PROFILES)this.#addAiTownResident(profile,town);
@@ -288,17 +369,59 @@ export class Engine{
     }
     return changed;
   }
+  #migrateAiTownLocations(){
+    let changed=false;
+    const placeOf=(townId,key)=>townId==='chun'?key:`${townId}-${key}`;
+    for(const town of this.world.towns||[]){
+      if(!town||town.id==='chun')continue;
+      if(!town.places||!Object.keys(town.places).length){town.places=town.id===AI_TOWN.id?{...AI_TOWN.places}:aiTownDefaultPlaces(town.name||'AI镇');changed=true}
+    }
+    for(const res of this.world.residents||[]){
+      if((!res.townId||res.townId==='chun')&&(res.location===AI_TOWN.id||res.location==='xing')){res.location=`${AI_TOWN.id}-dock`;changed=true;continue}
+      if(!res.townId||res.townId==='chun')continue;
+      const town=this.world.towns.find(t=>t.id===res.townId);
+      if(!town)continue;
+      const home=placeOf(town.id,'home');
+      const oldHub=res.townId;
+      if(res.location===oldHub||res.location===town.hub||res.location===AI_TOWN.id||!res.location){
+        res.location=home;changed=true;
+      }
+      if(res.homeId===oldHub||res.homeId===town.hub||res.homeId===AI_TOWN.id||!res.homeId){res.homeId=home;changed=true}
+      if(!res.appearance){res.appearance=normalizeAppearance(uniqueAppearance(`${res.id}:${res.name}:migrate`));changed=true}
+      if(!Array.isArray(res.routine)||res.routine.some(b=>!String(b.place||'').includes('-'))){
+        res.routine=routineFor({...res,townId:town.id,homeId:home});changed=true;
+      }
+    }
+    // 旧档里 AI 公司的地址是虚拟 xing；迁移到镇内创业空间。
+    for(const company of this.world.companies||[]){
+      if(!company.locationId)continue;
+      const owner=this.#resident(company.ownerId);
+      if(!owner||!owner.townId||owner.townId==='chun')continue;
+      if(company.locationId===owner.townId||company.locationId===AI_TOWN.id||company.locationId==='xing'){
+        const type=String(company.type||'');
+        const key=/咖啡|餐|甜点|烘焙/.test(type)?'cafe':/编程|设计|内容|写作|摄影|游戏|技术|工作室/.test(type)?'studio':'market';
+        company.locationId=`${owner.townId}-${key}`;company.townId=owner.townId;changed=true;
+      }
+    }
+    return changed;
+  }
   #addAiTownResident(profile,town){
     const data=this.#validateResidentInput(profile);
     const day=Math.floor(this.world.clock/1440)+1;
+    const usedAppearances=new Set((this.world.residents||[]).map(r=>appearanceSignature(r.appearance)));
+    const defaultSig=appearanceSignature(DEFAULT_APPEARANCE);
+    const given=profile.appearance?normalizeAppearance(profile.appearance):null;
+    let appearance=given&&appearanceSignature(given)!==defaultSig&&!usedAppearances.has(appearanceSignature(given))?given:null;
+    if(!appearance){for(let salt=0;salt<80;salt++){const next=normalizeAppearance(uniqueAppearance(`${town.id}:${data.name}:${this.world.residents.length}:${salt}:${Date.now()}`));if(usedAppearances.has(appearanceSignature(next)))continue;appearance=next;break}}
+    appearance??=normalizeAppearance(uniqueAppearance(`${town.id}:${data.name}:${Date.now()}`));
     const res={
-      id:randomUUID(),ownerId:'ai-town',townId:AI_TOWN.id,aiManaged:true,aiCreated:true,
+      id:randomUUID(),ownerId:'ai-town',townId:town.id,aiManaged:true,aiCreated:true,
       name:data.name,identity:data.identity,job:data.job,age:data.age,
       personality:data.personality,interests:data.interests,speaking:data.speaking,goal:data.goal,
-      secret:data.secret,appearance:data.appearance,
-      homeId:AI_TOWN.id,homeName:`${town.name} · 海风公寓`,routine:routineFor({...data,townId:AI_TOWN.id,homeId:AI_TOWN.id}),
+      secret:data.secret,appearance,
+      homeId:`${town.id}-home`,homeName:`${town.name} · ${town.places?.home||'公寓'}`,routine:routineFor({...data,townId:town.id,homeId:`${town.id}-home`}),
       isChild:false,parents:[],selfChanges:[],
-      location:AI_TOWN.id,status:'idle',activity:null,action:'刚刚在星港镇安顿下来',actionUntil:null,
+      location:`${town.id}-home`,status:'idle',activity:null,action:`刚刚在${town.name}安顿下来`,actionUntil:null,
       mood:profile.mood||'干劲十足',thought:'',error:'',nextThinkAt:this.world.clock+20,
       needs:{energy:84,social:58,fun:54,hunger:76},relations:{},memories:[],diary:[],
       growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
@@ -311,6 +434,100 @@ export class Engine{
     this.#recordEvent('movein',`${res.name} 在${town.name}被 AI 创建并搬入。`,{actorIds:[res.id]});
     this.#addMemory(res,`我在${town.name}醒来。这里没有玩家主人，我的人生由我自己决定。`,'life',5);
     return res;
+  }
+  #ensureNewYearGreeting(){
+    const now=new Date();
+    const m=now.getMonth()+1,d=now.getDate();
+    const active=(m===12&&d>=28)||(m===1&&d<=5);
+    if(!active)return false;
+    const year=m===12?now.getFullYear()+1:now.getFullYear();
+    if(this.world.newYearGreeted===year)return false;
+    if((this.world.residents||[]).length<10)return false;
+    this.world.newYearGreeted=year;
+    this.#recordEvent('system',`新年到了（${year}）！纯纯镇挂起了红灯笼，广场和码头放起跨年焰火。`);
+    for(const r of this.world.residents||[]){
+      if(r.isChild)continue;
+      r.enthusiasm=clamp((Number(r.enthusiasm)||68)+2,0,100);
+      this.#addMemory(r,`新的一年（${year}）到了，镇上张灯结彩，大家在广场看焰火。`,'life',2);
+    }
+    return true;
+  }
+  #ensureCompanyCustomers(){
+    let changed=false;
+    for(const c of this.world.companies||[]){
+      if(c.status==='closed')continue;
+      if(!Number.isFinite(Number(c.customers))||Number(c.customers)<=0){
+        c.customers=Math.max(8,Math.round(16+(Number(c.level)||1)*3+(Number(c.reputation)||0)*0.3+((c.branches||[]).length)*5));
+        changed=true;
+      }
+    }
+    return changed;
+  }
+  #seedShareholders(){
+    const companies=(this.world.companies||[]).filter(c=>c.status==='active');
+    const investors=(this.world.residents||[]).filter(r=>r.investor&&!r.isChild);
+    if(!investors.length)return false;
+    let changed=false,cursor=0;
+    for(const company of companies){
+      const owner=this.#resident(company.ownerId);if(!owner)continue;
+      for(let tries=0;tries<investors.length*2&&(company.investors||[]).length<3;tries++){
+        const inv=investors[cursor++%investors.length];
+        if(!inv||inv.id===owner.id)continue;
+        if((company.investors||[]).some(x=>x.id===inv.id))continue;
+        if((Number(inv.money)||0)<30)continue;
+        const before=(company.investors||[]).length;
+        this.#buyCompanyShares(inv,{target:company.name,amount:8});
+        if((company.investors||[]).length>before)changed=true;
+      }
+    }
+    return changed;
+  }
+  #rebalanceCapacity(){
+    let changed=false;
+    const byLoc=new Map();
+    for(const r of this.world.residents||[]){if(r.moving)continue;if(!byLoc.has(r.location))byLoc.set(r.location,[]);byLoc.get(r.location).push(r);}
+    for(const [locId,list] of byLoc){
+      let over=list.length-locationCapacity(this.world,locId);
+      if(over<=0)continue;
+      const town=townIdOfLocation(this.world,locId);
+      for(const r of list){
+        if(over<=0)break;
+        if(r.chatId||r.status==='chatting'||r.location===r.homeId)continue;
+        const fb=this.#capacityFallback(r,town,locId);
+        if(!fb)continue;
+        const prev=r.location;
+        r.location=fb.id;r.moving=null;r.plan=null;r.activity=null;r.status='idle';r.action=`在${fb.name}待一会儿`;r.actionUntil=null;r.chatId=null;r.nextThinkAt=this.world.clock+10;
+        this.#recordEvent('move',`${r.name} 从${placeName(this.world,prev)}转到${fb.name}（${placeName(this.world,prev)}人数已满）。`,{actorIds:[r.id]});
+        changed=true;over--;
+      }
+    }
+    return changed;
+  }
+  #occupancy(locId,excludeId){
+    return (this.world.residents||[]).filter(r=>r.id!==excludeId&&(r.location===locId||(r.moving&&r.moving.to===locId))).length;
+  }
+  #capacityFallback(res,townId,excludeLocId){
+    const locs=allLocations(this.world).filter(l=>l.townId===townId&&!l.virtual&&l.id!==excludeLocId);
+    const order=townId==='chun'?['plaza','park','cafe','bookstore','gym','store','dock','home']:[`${townId}-plaza`,`${townId}-park`,`${townId}-market`,`${townId}-cafe`,`${townId}-studio`,`${townId}-station`,`${townId}-dock`,`${townId}-home`];
+    const rank=id=>{const i=order.indexOf(id);return i<0?99:i;};
+    locs.sort((a,b)=>rank(a.id)-rank(b.id));
+    for(const l of locs)if(this.#occupancy(l.id,res.id)<locationCapacity(this.world,l.id))return l;
+    return null;
+  }
+  #returnAiResidentsHome(){
+    let changed=false;
+    for(const res of this.world.residents||[]){
+      if(!res.aiManaged||!res.townId||res.townId==='chun')continue;
+      const here=townIdOfLocation(this.world,res.location);
+      if(here===res.townId)continue;
+      if(res.chatId||res.status==='chatting'||res.status==='thinking')continue;
+      const dest=`${res.townId}-station`;
+      res.location=dest;res.moving=null;res.plan=null;res.activity=null;res.status='idle';res.chatId=null;res.actionUntil=null;res.awaySince=null;
+      res.action=`乘跨海铁路回到${placeName(this.world,dest)}`;res.nextThinkAt=this.world.clock+20;
+      this.#recordEvent('travel',`${res.name} 回到${placeName(this.world,dest)}。`,{actorIds:[res.id]});
+      changed=true;
+    }
+    return changed;
   }
   // 人物主线：初始身份决定职业方向、核心兴趣和开公司的大方向。
   #initMainline(res,legacy=false){
@@ -412,17 +629,16 @@ export class Engine{
     const type=cleanText(data.type,24)||fallbackType;
     const product=cleanText(data.product,60)||preset?.product||'自己的产品/服务';
     const price=clamp(Math.round(Number(data.price)||preset?.price||20),1,300);
-    if(!this.#companyAllowed(res,type,product))return null;
+    if(!this.#companyAllowed(res,type,product,name))return null;
     const placeRaw=cleanText(String(data.place||data.location||''),20);
-    let place=['home','cafe','bookstore','gym','store'].includes(placeRaw)?placeRaw:'home';
-    if(res.townId===AI_TOWN.id)place=AI_TOWN.id;
-    else if(placeRaw===AI_TOWN.id&&(this.world.towns||[]).some(t=>t.id===AI_TOWN.id))place=AI_TOWN.id;
+    // 公司只能开在创业空间/店铺，不能开在公寓里。
+    const place=this.#startupPlaceFor(res.townId||'chun',type,placeRaw);
     const signText=cleanText(data.sign??data.signText,18)||name;
     this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
     const company={
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
-      townId:res.townId||'chun',
-      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],investors:[],
+      townId:townIdOfLocation(this.world,place),
+      reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],customers:20,
       sign:{text:signText,hungClock:this.world.clock,hungBy:res.id},
       promoUntil:0,promoBoost:0,
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
@@ -436,6 +652,35 @@ export class Engine{
     this.#addMemory(res,`我开了自己的公司「${name}」，主要做${product}；我亲手挂上了招牌「${signText}」。`,'work',8,[]);
     this.#touch();
     return company;
+  }
+  // 股票/证券：买/卖公司股票，低买高卖；股价随公司基本面涨跌。
+  #applyStock(res,plan){
+    const company=(this.world.companies||[]).find(c=>c.id===plan.target&&c.status==='active');
+    if(!company)return;
+    const shares=clamp(Math.round(Number(plan.shares)||1),1,200);
+    const price=stockPrice(company);
+    res.stocks=Array.isArray(res.stocks)?res.stocks:[];
+    const holding=res.stocks.find(h=>h.companyId===company.id);
+    if(plan.action==='buy'){
+      const cost=price*shares;
+      if((Number(res.money)||0)<cost){this.#addMemory(res,`我想买入「${company.name}」的股票，但现金不够。`,'work',2);return}
+      res.money=(Number(res.money)||0)-cost;
+      this.world.stockPool=(Number(this.world.stockPool)||0)+cost;
+      if(holding)holding.shares+=shares;else res.stocks.push({companyId:company.id,shares});
+      this.#recordTx('stock-buy',res.id,'stock',cost,`买入「${company.name}」${shares} 股`,company.locationId||'stock');
+      this.#addMemory(res,`我买入了「${company.name}」的 ${shares} 股，花了 ${cost} 纯纯币。`,'work',4);
+    }else if(plan.action==='sell'){
+      const owned=holding?holding.shares:0;
+      const sell=Math.min(owned,shares);
+      if(sell<=0){this.#addMemory(res,`我想卖出「${company.name}」的股票，但我没有持仓。`,'work',2);return}
+      const proceeds=price*sell;
+      this.world.stockPool=(Number(this.world.stockPool)||0)-proceeds;
+      res.money=(Number(res.money)||0)+proceeds;
+      if(holding){holding.shares-=sell;if(holding.shares<=0)res.stocks=res.stocks.filter(h=>h.companyId!==company.id)}
+      this.#recordTx('stock-sell','stock',res.id,proceeds,`卖出「${company.name}」${sell} 股`,company.locationId||'stock');
+      this.#addMemory(res,`我卖出了「${company.name}」的 ${sell} 股，拿到 ${proceeds} 纯纯币。`,'work',4);
+    }
+    this.#touch();
   }
   // 兜底：模型明确说“开公司/开店/创业/筹备工作室”但漏填 company 字段时，按人物主线自动落地一家公司。
   #autoFoundFromPlan(res,plan){
@@ -677,13 +922,13 @@ export class Engine{
       appearance:normalizeAppearance(raw.appearance??existing?.appearance)
     };
   }
-  createResident(userId,input){
+  createResident(userId,input,{approved=false}={}){
     const user=this.db.users.find(u=>u.id===userId);
     if(!user)throw new Error('账号不存在');
     if(this.world.residents.length>=MAX_TOTAL_RESIDENTS)throw new Error('镇上最多容纳 '+MAX_TOTAL_RESIDENTS+' 位居民');
     const owned=this.world.residents.filter(r=>r.ownerId===userId).length;
     const max=Math.max(1,Math.min(48,Number(this.db.settings?.maxResidentsPerUser)||1));
-    if(owned>=max)throw new Error('每位用户最多创建 '+max+' 位居民');
+    if(owned>=max)throw new Error(`每位用户最多创建 ${max} 位居民`);
     const data=this.#validateResidentInput(input);
     const res={
       id:randomUUID(),ownerId:userId,name:data.name,identity:data.identity,job:data.job,age:data.age,
@@ -773,7 +1018,7 @@ export class Engine{
     this.#touch();
   }
   #setRelationsAllRoommates(){
-    const main=this.world.residents.filter(r=>r.townId!==AI_TOWN.id);
+    const main=this.world.residents.filter(r=>!r.townId||r.townId==='chun');
     for(const a of main){
       a.relations??={};
       for(const b of main){
@@ -783,7 +1028,7 @@ export class Engine{
     }
   }
   seedDemo(adminId){
-    if(this.world.residents.some(r=>r.townId!==AI_TOWN.id))throw new Error('小镇里已经有居民了。要重新开始，请先重置小镇。');
+    if(this.world.residents.some(r=>!r.townId||r.townId==='chun'))throw new Error('小镇里已经有居民了。要重新开始，请先重置小镇。');
     for(const demo of DEMO_RESIDENTS){
       const data=this.#validateResidentInput(demo);
       const res={
@@ -805,7 +1050,7 @@ export class Engine{
     this.world.companies=[];
     ensureStaffing(this.world);
     this.#setRelationsAllRoommates();
-    for(const res of this.world.residents)if(res.townId!==AI_TOWN.id)this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
+    for(const res of this.world.residents)if(!res.townId||res.townId==='chun')this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
     this.#recordEvent('system','六位新居民搬进了纯纯公寓。纯纯镇的故事开始了。');
     this.#touch();
   }
@@ -834,7 +1079,7 @@ export class Engine{
     this.#touch();
   }
   setPaused(paused){
-    if(!paused&&!hasAnyApi(this.db))throw new Error('还没有配置模型 API。请先在顶栏「模型 API」或 .env 中配置。');
+    if(!paused&&!hasAnyApi(this.db))throw new Error('还没有配置模型 API。请先在顶栏「模型 API」配置。');
     this.world.paused=!!paused;
     if(!paused){
       this.last=Date.now();
@@ -870,6 +1115,7 @@ export class Engine{
     this.world.notices=[];
     this.#touch();
   }
+  // 传话实验：把一段消息随机植入给一位成年居民；之后在和别人聊天时传播。
   status(){
     return {
       clock:this.world.clock,paused:this.world.paused,speed:this.world.speed,
@@ -887,6 +1133,7 @@ export class Engine{
     this.world.clock+=simMinutes;
     this.#updateNeeds(simMinutes);
     for(const res of [...this.world.residents])this.#progress(res);
+    this.#returnAiResidentsHome();
     this.#checkBuilds();
     this.#dailyEconomy();
     this.#schedule();
@@ -1011,8 +1258,11 @@ export class Engine{
     if(data.travel&&typeof data.travel==='object'){
       const to=cleanText(String(data.travel.to||data.travel.town||''),12).toLowerCase();
       const via=cleanText(String(data.travel.via||''),12).toLowerCase();
-      const from=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
-      if(['chun',AI_TOWN.id].includes(to)&&to!==from&&['bridge','dock','rail'].includes(via))travel={to,via};
+      const from=townIdOfLocation(this.world,res.location);
+      const townIds=['chun',...(this.world.towns||[]).filter(t=>t.id!=='chun').map(t=>t.id)];
+      if(townIds.includes(to)&&to!==from&&['bridge','dock','rail'].includes(via))travel={to,via};
+      // AI 镇居民不主动跨镇；跨镇来往由纯纯镇居民来访完成。
+      if(travel&&res.aiManaged)travel=null;
     }
     let loc=locs.find(l=>l.id===placeRaw)||locs.find(l=>l.name===placeRaw||l.short===placeRaw);
     if(!loc){
@@ -1025,16 +1275,26 @@ export class Engine{
     // 跨镇只能走跨海大桥/码头/铁路。模型选了另一座镇的地点却没填 travel 时，
     // 不把它硬按在原地，而是按它的意图自动安排跨海交通，让两镇真的来往起来。
     if(!travel){
-      const fromTown=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
-      const toTown=loc.id===AI_TOWN.id?AI_TOWN.id:'chun';
+      const fromTown=townIdOfLocation(this.world,res.location);
+      const toTown=townIdOfLocation(this.world,loc.id);
       const wantsFound=!!data.company&&typeof data.company==='object'&&cleanText(String(data.company.action||'found'),12).toLowerCase()==='found';
-      if(wantsFound&&res.townId===AI_TOWN.id&&res.location===AI_TOWN.id){
-        // 星港镇居民本地创业：place 写了主镇地点也留在星港镇开公司。
-        loc=locs.find(l=>l.id===AI_TOWN.id)||loc;
-      }else if(toTown!==fromTown){
-        const text=`${actionRaw} ${thoughtRaw}`;
-        const via=/铁路|火车|列车/.test(text)?'rail':/码头|渡轮|渡船|坐船/.test(text)?'dock':'bridge';
-        travel={to:toTown,via};
+      const aiHome=res.aiManaged&&res.townId&&res.townId!=='chun'?res.townId:null;
+      if(aiHome&&fromTown!==aiHome){
+        // AI 镇居民如果已经在外面，下一轮直接回本镇。
+        travel={to:aiHome,via:'rail'};
+      }
+      if(!travel){
+        if(wantsFound&&aiHome&&fromTown===aiHome){
+          // AI 镇居民本地创业：place 写了别处也留在本镇开公司。
+          loc=locs.find(l=>l.id===`${aiHome}-market`)||locs.find(l=>l.id===res.location)||loc;
+        }else if(aiHome&&fromTown===aiHome&&toTown!==aiHome){
+          // AI 镇居民尽量留在本镇，不因为选到主镇地点就自动跨海过去。
+          loc=locs.find(l=>l.id===`${aiHome}-plaza`)||locs.find(l=>l.id===`${aiHome}-home`)||locs.find(l=>l.id===res.location)||loc;
+        }else if(toTown!==fromTown){
+          const text=`${actionRaw} ${thoughtRaw}`;
+          const via=/铁路|火车|列车/.test(text)?'rail':/码头|渡轮|渡船|坐船/.test(text)?'dock':'bridge';
+          travel={to:toTown,via};
+        }
       }
     }
     // Optional construction project.
@@ -1043,7 +1303,9 @@ export class Engine{
       const plot=plotById(cleanText(data.build.plot,40));
       const type=buildingTypeById(cleanText(data.build.type,24));
       if(plot&&type&&!buildingAt(this.world,plot.id)){
-        build={plot:plot.id,type:type.id,name:cleanText(data.build.name,24)||type.name};
+        const styleRaw=cleanText(data.build.style,12);
+        const style=['cute','modern','wood','brick','pastel','classic','forest'].includes(styleRaw)?styleRaw:'';
+        build={plot:plot.id,type:type.id,name:cleanText(data.build.name,24)||type.name,style};
         loc=locs.find(l=>l.id===plot.id)||loc;
       }
     }
@@ -1119,6 +1381,17 @@ export class Engine{
         if(amount>=COMPANY_PROMOTION.minAmount&&amount<=COMPANY_PROMOTION.maxAmount)companyPlan={action:'promote',amount};
       }else if(action==='close'){companyPlan={action:'close'};}
     }
+    // 股票/证券：低买高卖；股价随公司口碑、等级、营收和成交而涨跌。
+    let stock=null;
+    if(data.stock&&typeof data.stock==='object'){
+      const action=cleanText(String(data.stock.action||'buy'),8).toLowerCase();
+      const targetRaw=cleanText(String(data.stock.target||data.stock.company||''),40);
+      const shares=Math.round(Number(data.stock.shares||data.stock.amount));
+      const targetCompany=targetRaw?this.#companyByRef(targetRaw):null;
+      if((action==='buy'||action==='sell')&&targetCompany&&targetCompany.status==='active'&&targetCompany.ownerId!==res.id&&Number.isFinite(shares)&&shares>=1&&shares<=200){
+        stock={action,target:targetCompany.id,shares};
+      }
+    }
     // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。
     let gift=null;
     if(data.gift&&typeof data.gift==='object'){
@@ -1142,21 +1415,53 @@ export class Engine{
         bank={action,amount};
       }
     }
+    let actionText=actionRaw, thoughtText=thoughtRaw;
+    // 场景人数上限：满员后不能再前往；施工/建造不受限，已在场的人不会被赶走。
+    if(!build){
+      const fromTown=townIdOfLocation(this.world,res.location);
+      let note='';
+      if(travel){
+        const to=travel.to;
+        const gateOf=via=>via==='rail'?(to==='chun'?'plaza':`${to}-station`):(to==='chun'?'dock':`${to}-dock`);
+        const g=gateOf(travel.via);
+        if(res.location!==g&&this.#occupancy(g,res.id)>=locationCapacity(this.world,g)){
+          const alt=travel.via==='rail'?'bridge':'rail';
+          const g2=gateOf(alt);
+          if(this.#occupancy(g2,res.id)<locationCapacity(this.world,g2)){
+            travel={...travel,via:alt};
+          }else{
+            const fb=this.#capacityFallback(res,fromTown,g);
+            const stay=locationById(this.world,res.location);
+            travel=null;
+            loc=fb||stay||loc;
+            note=`（${placeName(this.world,g)}已满，改去${loc.name}）`;
+          }
+        }
+      }else if(res.location!==loc.id&&this.#occupancy(loc.id,res.id)>=locationCapacity(this.world,loc.id)){
+        const town=loc.townId||townIdOfLocation(this.world,loc.id);
+        const fb=this.#capacityFallback(res,town,loc.id)||this.#capacityFallback(res,fromTown,loc.id);
+        if(fb){note=`（${loc.name}已满，改去${fb.name}）`;loc=fb;}
+        else{const stay=locationById(this.world,res.location)||loc;note=`（${loc.name}已满，先留在${stay.name}）`;loc=stay;}
+      }
+      if(note){actionText=`${actionText||('在'+loc.name+'待一会儿')} ${note}`;thoughtText=`${thoughtText||''} ${note}`.trim();}
+    }
     return {
-      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,company:companyPlan,travel,
-      action:actionRaw||('在'+loc.name+'待一会儿'),
+      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,company:companyPlan,stock,travel,
+      action:actionText||('在'+loc.name+'待一会儿'),
       mood:cleanText(data.mood,10)||'平静',
-      thought:thoughtRaw
+      thought:thoughtText
     };
   }
   #applyTravel(res,travel){
-    if(!travel||!['chun',AI_TOWN.id].includes(travel.to))return false;
-    const from=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
+    const townIds=['chun',...(this.world.towns||[]).filter(t=>t.id!=='chun').map(t=>t.id)];
+    if(!travel||!townIds.includes(travel.to))return false;
+    const from=townIdOfLocation(this.world,res.location);
     if(travel.to===from)return false;
     const viaLabel={bridge:'跨海大桥',dock:'码头渡轮',rail:'跨海铁路'}[travel.via]||'跨海交通';
-    const dest=travel.to===AI_TOWN.id?AI_TOWN.id:(travel.via==='rail'?'plaza':'dock');
+    const dest=travel.to==='chun'?(travel.via==='rail'?'plaza':'dock'):`${travel.to}-${travel.via==='rail'?'station':'dock'}`;
     const fromName=placeName(this.world,res.location),toName=placeName(this.world,dest);
     res.location=dest;res.moving=null;res.status='idle';res.activity=null;res.plan=null;res.chatId=null;res.actionUntil=null;
+    if(res.townId&&res.townId!=='chun'){res.awaySince=townIdOfLocation(this.world,dest)===res.townId?null:this.world.clock}
     res.action=`乘${viaLabel}从${fromName}前往${toName}`;res.nextThinkAt=this.world.clock+45;
     res.enthusiasm=clamp((Number(res.enthusiasm)||68)+2,0,100);
     this.#recordEvent('travel',`${res.name} 乘${viaLabel}从${fromName}前往${toName}。`,{actorIds:[res.id]});
@@ -1181,6 +1486,7 @@ export class Engine{
     }
     if(plan.company)this.#applyCompanyPlan(res,plan.company);
     else this.#autoFoundFromPlan(res,plan);
+    if(plan.stock)this.#applyStock(res,plan.stock);
     if(res.location===plan.place){
       res.plan=null;
       if(plan.lifeEvent&&this.#resolveLifeEvent(res,plan))return;
@@ -1237,7 +1543,7 @@ export class Engine{
     const name=cleanText(plan.build.name,24)||type.name;
     const duration=clamp(plan.duration||120,30,240);
     const building={
-      id:plot.id,plotId:plot.id,kind:type.id,name,short:type.short||type.name,built:false,
+      id:plot.id,plotId:plot.id,kind:type.id,name,short:type.short||type.name,built:false,style:plan.build.style||'',
       buildUntil:this.world.clock+duration,builderId:res.id,ownerId:res.ownerId,
       homeFor:type.id==='house'?res.id:null,desc:type.desc||plot.desc,createdAt:this.world.clock
     };
@@ -1600,7 +1906,7 @@ export class Engine{
       this.#addMemory(res,`我还了银行${pay}纯纯币。`,'life',3);
     }
   }
-  // 一次行动的即时经济结算：先银行，再吃饭/做饭、购买、赠予，以及经营公司项目的挂账。
+  // 一次行动的即时经济结算：先银行，再吃饭/做饭、购买、赠予，以及工作工资的挂账。
   #settleStartCosts(res,plan){
     if(!plan)return;
     this.#applyBank(res,plan.bank);
@@ -1624,6 +1930,7 @@ export class Engine{
         this.#recordEvent('company',`${res.name} 向「${targetCompany.name}」买了${plan.purchase.item}（${amount} 纯纯币）。`,{actorIds:[res.id,companyOwner.id]});
         this.#addMemory(res,`我向${companyOwner.name}的公司「${targetCompany.name}」买了${plan.purchase.item}，花了${amount}纯纯币。`,'life',3,[companyOwner.id]);
         this.#addMemory(companyOwner,`${res.name}买了我们公司「${targetCompany.name}」的${plan.purchase.item}（${amount}纯纯币）。`,'work',3,[res.id]);
+        // 交易也算一次来往，关系稍微拉近。
         for(const [x,y] of [[res,companyOwner],[companyOwner,res]]){
           const rel=x.relations?.[y.id];
           if(rel&&!['配偶','家人'].includes(rel.label))rel.affinity=clamp((rel.affinity||0)+1,-100,100);
@@ -1729,10 +2036,15 @@ export class Engine{
         company.totalRevenue=(Number(company.totalRevenue)||0)+revenue;
         company.reputation=clamp((Number(company.reputation)||0)+1,0,100);
         this.#refreshCompanyLevel(company);
+        const promoOn=Number(company.promoUntil)>Number(this.world.clock);
+        const custGrowth=1+(company.reputation>=40?1:0)+(promoOn?2:0)+(company.level>=3?1:0)-((Number(company.price)||0)>=80?1:0);
+        company.customers=clamp((Number(company.customers)||0)+custGrowth,1,400);
         const ownerShare=this.#distributeDailyRevenue(company,revenue);
         owner.enthusiasm=clamp((Number(owner.enthusiasm)||68)+1,0,100);
         const dividend=revenue-ownerShare;
-        this.#recordEvent('company',`「${company.name}」今天市场营收 ${revenue} 纯纯币${dividend>0?`（其中 ${dividend} 纯纯币分给股东）`:''}（老板 ${owner.name}）。`,{actorIds:[owner.id]});
+        const rent=CURRENCY.companyRentPerDay+(company.branches?.length||0)*CURRENCY.branchRentPerDay;
+        if(rent>0)this.#charge(owner,rent,'company-rent',`「${company.name}」的店铺租金`,company.locationId||owner.location);
+        this.#recordEvent('company',`「${company.name}」今天有 ${Math.round(Number(company.customers)||0)} 位客户，市场营收 ${revenue} 纯纯币${dividend>0?`（其中 ${dividend} 纯纯币分给股东）`:''}（老板 ${owner.name}）。`,{actorIds:[owner.id]});
         this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${ownerShare} 纯纯币${dividend>0?`（公司总营收 ${revenue}，${dividend} 分给股东）`:''}。`,'work',3);
       }
     }

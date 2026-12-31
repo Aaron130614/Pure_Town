@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {Store} from '../server/store.mjs';
 import {Engine} from '../server/engine.mjs';
 import {mainlineRelated} from '../shared/life.mjs';
-import {companyDailyRevenue} from '../shared/economy.mjs';
+import {companyDailyRevenue,CURRENCY} from '../shared/economy.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const waitFor=async(fn,timeout=12000)=>{
@@ -191,7 +191,7 @@ test('老板可以给公司投广告，推广期内每日市场营收提高',asy
   await waitFor(()=>company.totalRevenue>0);
   engine.stop();
   assert.equal(company.totalRevenue,expected,'广告提升后的市场营收到账');
-  assert.equal(a.money,60+expected,'老板拿到提升后的每日市场营收');
+  assert.equal(a.money,60+expected-CURRENCY.companyRentPerDay,'老板拿到提升后的每日市场营收并扣店铺租金');
 });
 
 test('居民可以入股别人的公司，并按持股比例分享每日市场营收',async t=>{
@@ -225,6 +225,7 @@ test('居民可以入股别人的公司，并按持股比例分享每日市场�
   // 让世界到 20:00，检查每日市场营收按 80/20 分给老板和股东。
   const day=Math.floor(world.clock/1440)+1;
   for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;r.lastRentDay=day;}
+  const customersBefore=company.customers;
   world.clock=20*60-1;
   world.paused=false;
   engine.start();
@@ -233,12 +234,13 @@ test('居民可以入股别人的公司，并按持股比例分享每日市场�
   const revenue=company.totalRevenue;
   const investorShare=Math.round(revenue*0.2);
   assert.equal(b.money,60+investorShare,'股东拿到 20% 分红');
-  assert.equal(a.money,140+revenue-investorShare,'老板拿剩余 80%');
+  assert.equal(a.money,140+revenue-investorShare-CURRENCY.companyRentPerDay,'老板拿剩余 80%，并扣店铺租金');
+  assert.ok(world.transactions.some(t=>t.type==='company-rent'&&t.from===a.id),'应扣店铺租金');
   assert.ok(world.transactions.some(t=>t.type==='company-revenue'&&t.to===b.id&&/股东分红/.test(t.note)));
   assert.ok(world.events.some(e=>e.type==='company'&&/股东/.test(e.text)));
   assert.equal(company.totalRevenue,revenue,'公司总营收仍按全额计入');
   assert.ok(revenue>0);
-  assert.equal(companyDailyRevenue({...company,reputation:2}),revenue);
+  assert.equal(companyDailyRevenue({...company,reputation:2,customers:customersBefore}),revenue);
 });
 
 test('关系进展加快，且对话带来的兴趣/目标/性格变化不能越过人物主线',async t=>{

@@ -247,6 +247,7 @@ test('每栋楼的房间与设施符合它的功能', () => {
     workshop: ['工作台', '工具墙', '木板架', '修理台', '成品架'],
     studio: ['画架', '展示墙', '钢琴', '录音麦', '写作桌'],
     garden: ['郁金香花圃', '育苗架', '种子柜', '茶桌'],
+    bank: ['服务柜台', '取款机', '金库大门', '交易终端', '电子行情屏', '保险柜', '办公桌'],
   };
   const MUST_ROOMS = {
     home: ['客厅', '厨房', '卧室', '书房', '浴室', '阳台'],
@@ -259,6 +260,7 @@ test('每栋楼的房间与设施符合它的功能', () => {
     workshop: ['木工间', '材料间', '成品间', '工具库'],
     studio: ['画室', '展厅', '音乐角', '写作间', '休息角'],
     garden: ['花圃', '菜畦', '温室', '种子屋', '茶座'],
+    bank: ['柜台', '金库', '证券', '经理', '档案'],
   };
 
   for (const { key, plan } of ALL_PLANS) {
@@ -335,7 +337,7 @@ test('isIndoorLocation 正确区分室内、户外、空地、未建成与不存
 });
 
 test('residentFloorIndex：稳定、合法，并把多位居民分散到不同楼层', () => {
-  assert.equal(ALL_PLANS.length, 12);
+  assert.equal(ALL_PLANS.length, 13);
   const residents = Array.from({ length: 60 }, (_, i) => ({ id: `resident-${i}`, name: `居民${i}` }));
   const oddResidents = [
     { id: 'kid-1', name: '小朋友', isChild: true },
@@ -371,7 +373,7 @@ test('residentFloorIndex：稳定、合法，并把多位居民分散到不同�
 
 test('像素图标模块：覆盖全部房间/设施/建筑 emoji，输出纯内联像素图形', () => {
   assert.ok(CONTENT_EMOJIS.size >= 105, `房间/设施唯一 emoji 应至少 105 个，实际 ${CONTENT_EMOJIS.size}`);
-  assert.equal(new Set(BUILDING_ICON_EMOJIS).size, 10, 'KIND_ICON 应覆盖 10 个唯一建筑 emoji');
+  assert.equal(new Set(BUILDING_ICON_EMOJIS).size, 11, 'KIND_ICON 应覆盖 11 个唯一建筑 emoji');
   const fallbackName = floorIconName('not-a-real-pixel-icon');
   assert.ok(fallbackName.length > 0, '未知 key 也应返回占位图标名');
 

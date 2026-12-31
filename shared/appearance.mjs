@@ -86,3 +86,40 @@ export function normalizeAppearance(input){
     accessory:pick('accessory',raw.accessory,DEFAULT_APPEARANCE.accessory)
   };
 }
+
+// 稳定、可复现的外观指纹；用于识别“所有角色都是默认外观”并存档去重。
+export function appearanceSignature(input){
+  const a=normalizeAppearance(input);
+  return [a.skin,a.hair,a.hairColor,a.top,a.topColor,a.bottom,a.bottomColor,a.accessory].join('|');
+}
+
+// AI 自动创建的居民不能全都长成默认样：用名字/ID 做稳定种子，生成各不相同的外观。
+export function uniqueAppearance(seed=''){
+  const hash=(text)=>{
+    let h=2166136261>>>0;
+    for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)>>>0}
+    return h;
+  };
+  const base=String(seed||'resident');
+  const choose=(group,index,salt)=>{
+    const options=APPEARANCE_OPTIONS[group]||[];
+    const h=hash(`${base}:${salt}:${index}`);
+    return options[h%options.length]?.id;
+  };
+  const a={
+    skin:choose('skin',0,'skin'),
+    hair:choose('hair',1,'hair'),
+    hairColor:choose('hairColor',2,'hairColor'),
+    top:choose('top',3,'top'),
+    topColor:choose('topColor',4,'topColor'),
+    bottom:choose('bottom',5,'bottom'),
+    bottomColor:choose('bottomColor',6,'bottomColor'),
+    accessory:choose('accessory',7,'accessory')
+  };
+  // 避免恰好抽成默认整套；重复就再摇一次后半段。
+  if(appearanceSignature(a)===appearanceSignature(DEFAULT_APPEARANCE)){
+    a.hair=choose('hair',8,'hair2');
+    a.topColor=choose('topColor',9,'topColor2');
+  }
+  return a;
+}

@@ -3628,6 +3628,7 @@ const KIND_ICON = {
   workshop: '🛠️',
   studio: '🎨',
   garden: '🌷',
+  bank: '🏛️',
   bookstore: '📚',
   gym: '🏋️',
 };

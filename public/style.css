@@ -822,6 +822,12 @@ body.side-layout .sidebar{width:auto;justify-self:auto;position:sticky;top:96px;
 .expCondition,.expTask{font-size:12px;line-height:1.55;margin:6px 0;color:var(--ink-soft)}
 .expCondition b,.expTask b{color:var(--ink)}
 .expTask{background:#fff7e6;border:1px dashed #e4c687;border-radius:9px;padding:7px 9px}
+.expRumorBox{margin:5px 0;padding:7px 9px;border:1px dashed #c9b78c;border-radius:9px;background:#fffaf0}
+.expRumorBox label{display:block;font-size:10.5px;font-weight:800;color:var(--ink-soft)}
+.expRumorBox input{width:100%;box-sizing:border-box;margin-top:5px;padding:7px 9px;border:1.5px solid var(--line);border-radius:8px;font:inherit;font-size:12px;background:#fff}
+.expRumorResult{margin:7px 0;padding:8px 10px;border:1px solid #e4c687;border-radius:10px;background:#fff9ec;font-size:11.5px;line-height:1.55;color:var(--ink-soft)}
+.expRumorResult b{color:var(--ink)}
+.expRumorResult .soft{display:block;margin-top:4px}
 .expActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .expActions button,.expStartRow button,.expRecord button{border-radius:8px;padding:7px 11px;font-size:11.5px;font-weight:800}
 .expGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:12px}
@@ -1546,10 +1552,16 @@ dialog.modal.editorModal{width:min(940px,96vw)}
   .assistantMsg.user .assistantBubble,.assistantMsg.bot .assistantBubble{max-width:94%}
 }
 
-/* v8: 公司经济 */
+/* v8: 公司经济 / 管理员干预 */
 .econCompany{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid rgba(120,100,60,.18);border-radius:12px;background:rgba(255,250,235,.7)}
 .econCompany .econResName{font-weight:700}
 .econCompany .companyMeta{font-size:12px;color:#7b6a4d}
+.adminIntervene .adminFormRow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:8px 0;padding:8px;border:1px dashed rgba(120,100,60,.25);border-radius:10px}
+.adminIntervene label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#6d5d44}
+.adminIntervene input[type=number],.adminIntervene select{min-width:72px;padding:5px 7px;border:1px solid rgba(120,100,60,.25);border-radius:8px;background:#fffaf0}
+.adminIntervene .adminCheck{flex-direction:row;align-items:center;gap:4px;padding-bottom:6px}
+.companyFields{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
+.companyCreate{padding:10px 12px;border:1px solid rgba(120,100,60,.18);border-radius:12px;background:rgba(255,250,235,.55);margin-bottom:12px}
 
 /* v8.1: 公司榜 */
 .companyRank{display:inline-block;min-width:24px;padding:1px 5px;border-radius:7px;background:#efe3c4;color:#6d5733;font-size:11px;font-weight:800;text-align:center}
@@ -1569,6 +1581,7 @@ dialog.modal.editorModal{width:min(940px,96vw)}
 .interiorSignBadge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1.5px solid #6b4a28;border-radius:5px;background:linear-gradient(180deg,#fff2c2,#f5d98a);color:#49351e;font-weight:800;box-shadow:1px 2px 0 rgba(58,40,20,.18)}
 .interiorSignBadge small{font-size:9px;font-weight:600;color:#7a5a32}
 @media (max-width:760px){.companySign{max-width:126px;font-size:9px;padding:1px 6px 1px 9px}}
+
 
 /* v9.0: 双镇连接与星港镇面板 */
 .townLinkLayer{position:absolute;inset:0;z-index:6;pointer-events:none}
@@ -1594,3 +1607,138 @@ dialog.modal.editorModal{width:min(940px,96vw)}
 .aiTrip:last-child{border-bottom:0}
 .aiTrip span{font-size:9px;color:#8a7a5f}
 .aiTrip p{margin:0;line-height:1.45;color:#4d4438}
+
+
+
+/* v9.1: AI 城镇独立地图 */
+.mapTownSwitch{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px;padding:0 2px}
+.mapTownBtn{padding:5px 12px;border:1.5px solid #c7b58c;border-radius:8px;background:#fffaf0;color:#5c4b33;font-size:11px;font-weight:700;cursor:pointer}
+.mapTownBtn.on{background:#34465f;border-color:#34465f;color:#fff8e7}
+.mapStage[hidden]{display:none}
+.aiMapStage{display:block}
+.aiPlaceLayer,.aiSignLayer,.aiActorLayer{position:absolute;inset:0;pointer-events:none}
+.aiPlacePin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);padding:3px 7px;border:1.5px solid #4d3a28;border-radius:6px;background:rgba(255,248,231,.93);color:#49351e;font-size:9px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 2px 0 rgba(58,40,20,.28)}
+.aiPlacePin:hover,.aiPlacePin.on{background:#fff3c9}
+.aiPlacePin.on{outline:2px solid #e7b35c}
+.aiActor{position:absolute;pointer-events:auto;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:1px;padding:0;border:0;background:none;cursor:pointer}
+.aiActorAvatar{display:block;width:46px;height:60px;filter:drop-shadow(0 2px 2px rgba(30,40,30,.25))}
+.aiActorAvatar svg{display:block;width:46px;height:60px}
+.aiActorName{margin-top:-2px;padding:0 4px;border-radius:4px;background:rgba(38,45,37,.78);color:#fff8e7;font-size:9px;font-weight:800;white-space:nowrap;line-height:1.35}
+.aiActor:hover .aiActorName,.aiActor:focus-visible .aiActorName{background:#34465f}
+.aiMapSign{position:absolute;pointer-events:auto;transform:translate(-50%,0);display:flex;flex-direction:column;align-items:center;gap:1px;padding:3px 7px;border:1.5px solid #4d3a28;border-radius:5px;background:linear-gradient(180deg,#fff8e7,#f3dfb4);color:#49351e;font-size:9px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 2px 0 rgba(58,40,20,.3)}
+.aiMapSign b{font-size:10px}
+.aiMapSign span{font-size:8px;font-weight:600;color:#7d6a4d}
+.aiMapNote{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:rgba(38,45,37,.80);color:#fff8e7;font-size:10px;font-weight:700;white-space:nowrap;pointer-events:none}
+.aiTownTabs{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 8px}
+.aiTownTab{padding:4px 9px;border:1px solid #c9d5df;border-radius:999px;background:#f7fbfe;color:#3d5d7a;font-size:10px;font-weight:700;cursor:pointer}
+.aiTownTab.on{background:#34465f;border-color:#34465f;color:#fff8e7}
+
+
+/* v9.3: 侧栏单行 + 关系网络缩放/全屏 */
+.sideTabs{flex-wrap:nowrap!important;height:auto!important;min-height:54px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#cdbb98 transparent}
+.sideTabs button{flex:0 0 auto!important;white-space:nowrap;padding:10px 9px!important}
+.networkGraph{overflow:auto;scrollbar-width:thin;scrollbar-color:#cdbb98 transparent}
+.networkZoomStage{transform-origin:0 0;display:inline-block;min-width:100%}
+.networkGraph svg{width:352px;height:300px;flex:0 0 auto}
+.networkControls{display:flex;gap:6px;align-items:center;margin:2px 0 8px;flex-wrap:wrap}
+.networkControls button{font-size:11px;font-weight:800;border:1.5px solid var(--line-strong);background:#fffdf7;color:var(--ink-soft);border-radius:8px;padding:4px 8px;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.networkControls button:hover{color:var(--forest);border-color:var(--forest-mid)}
+.networkPane:fullscreen{background:#fffefa;padding:16px;overflow:auto;display:flex;flex-direction:column}
+.networkPane:fullscreen .networkGraph{flex:1}
+
+
+/* v9.4: 更轻的招牌与关系图折叠 */
+.companySigns{gap:2px}
+.companySign{max-width:132px;font-size:10px;padding:1px 7px 1px 9px;border-width:1.4px;border-radius:4px;background:rgba(255,246,220,.92);box-shadow:none;transform:none!important}
+.companySign:hover,.companySign:focus-visible{background:#fff2c2}
+.companySignMore{font-size:8px;padding:0 5px}
+.adminSection>h3.foldHead{cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between}
+.adminSection>h3.foldHead::after{content:"▾";font-size:10px;color:#8a7d66;margin-left:8px}
+.adminSection.collapsed>h3.foldHead::after{content:"▸"}
+.adminSection.collapsed>:not(h3){display:none!important}
+.aiTownBlock.foldable>h4{cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between}
+.aiTownBlock.foldable>h4::after{content:"▾";font-size:10px;color:#8a7d66;margin-left:8px}
+.aiTownBlock.collapsed>h4::after{content:"▸"}
+.aiTownBlock.collapsed>:not(h4){display:none!important}
+
+
+/* v9.6: 招牌换木质挂牌 + 后台/经济折叠 UI 打磨 */
+.companySigns{gap:0}
+.companySign{position:relative;max-width:118px;font-size:10px;padding:2px 8px;border:2px solid #6b4a2c;border-radius:4px;background:linear-gradient(180deg,#fff3d0,#f3deac);color:#4a3421;box-shadow:0 2px 0 rgba(45,37,48,.22);transform:rotate(-1.5deg)!important;letter-spacing:.2px}
+.companySign::before{content:"";position:absolute;left:50%;top:-7px;width:2px;height:7px;background:#6b4a2c;transform:translateX(-50%)}
+.companySignNail{display:none}
+.companySignText{max-width:96px}
+.companySignMore{font-size:9px;padding:1px 6px;background:#5d4429;color:#fff3d0;border-radius:999px}
+.ownerTag.inv{background:#fff2c9;border:1px solid #d8b25c;color:#7a5a17}
+.econSection{display:block}
+.econSection>summary.econSectionHead{list-style:none;cursor:pointer;user-select:none;margin-bottom:0}
+.econSection[open]>summary.econSectionHead{margin-bottom:7px}
+.econSection>summary.econSectionHead::-webkit-details-marker{display:none}
+.econSection>summary.econSectionHead::after{content:"▾";margin-left:6px;font-size:10px;color:#8a7d66;flex:0 0 auto}
+.econSection:not([open])>summary.econSectionHead::after{content:"▸"}
+.econSection>summary.econSectionHead h3{display:inline}
+.adminTabs{flex-wrap:wrap;row-gap:6px}
+.adminTabs button.adv{display:none}
+#adminDialog.showAdv .adminTabs button.adv{display:inline-flex}
+.adminMoreBtn{color:#6b5a3e!important;border:1.5px dashed #b7a98c!important;border-radius:8px!important;padding:5px 10px!important;margin-left:4px;background:#fff8e8!important;align-self:center;top:0!important}
+.adminMoreBtn:hover{color:var(--forest)!important;border-color:var(--forest-mid)!important}
+.aiTownBlock.foldable>h4{padding:2px 0}
+
+
+/* v9.9: 跨年/新年喜庆主题（12/28–1/5 自动生效） */
+body.newyear .topbar{background:linear-gradient(180deg,#932f2a,#5e1919);border-bottom-color:#3c0f0f;box-shadow:0 4px 0 rgba(60,15,15,.24)}
+body.newyear .brandTag{color:#ffe7ad;border-color:rgba(255,231,173,.62)}
+body.newyear .brandLogo{filter:drop-shadow(0 3px 0 rgba(0,0,0,.22)) drop-shadow(0 0 10px rgba(255,196,92,.5))}
+body.newyear .sideTabs button.on,body.newyear .adminTabs button.on{color:#a12b25}
+body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
+.nyChip{display:inline-flex;align-items:center;gap:4px;border:1.5px solid #ffe7ad;border-radius:999px;background:linear-gradient(180deg,#ffd97a,#eab24c);color:#7a1c18;font-size:11px;font-weight:900;padding:3px 9px;letter-spacing:.4px;cursor:pointer;box-shadow:0 2px 0 rgba(60,15,15,.25);font-family:inherit;animation:nyGlow 2.4s ease-in-out infinite;white-space:nowrap}
+.nyChip:hover{filter:brightness(1.05)}
+.nySpark{color:#b8302a}
+.nyBanner{position:fixed;left:50%;top:94px;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:999px;border:2px solid #f3cf7a;background:linear-gradient(180deg,#b8332c,#7e1e1b);color:#fff3d6;font-weight:800;box-shadow:0 6px 0 rgba(70,18,14,.28),0 0 26px rgba(255,120,70,.28);animation:nyFloat 3.2s ease-in-out infinite;pointer-events:auto}
+.nyBanner b{font-size:14px;letter-spacing:1px;color:#fff8e0}
+.nySub{font-size:11px;font-weight:600;color:#ffe0b8;opacity:.92;white-space:nowrap}
+.nyCountdown{font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;background:rgba(0,0,0,.18);border:1px solid rgba(255,220,150,.35);border-radius:999px;padding:2px 9px;color:#fff3d6;white-space:nowrap}
+.nyClose{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,220,150,.5);background:rgba(0,0,0,.16);color:#ffe7ad;font-size:14px;line-height:1;cursor:pointer;flex:0 0 auto;padding:0}
+.nyClose:hover{background:rgba(0,0,0,.32)}
+.nyDecor{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+.nyCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:7;pointer-events:none}
+.nyLights{position:absolute;left:0;right:0;top:2px;height:14px;opacity:.95;background:radial-gradient(circle,#ffe08a 0 3px,transparent 3.5px) 0 0/30px 14px repeat-x,radial-gradient(circle,#ff8a6a 0 2.5px,transparent 3px) 15px 0/30px 14px repeat-x}
+.nyLantern{position:absolute;top:0;width:58px;height:98px;transform-origin:50% 0;animation:nySway 3.8s ease-in-out infinite}
+.nyLantern.l1{left:22px}
+.nyLantern.l2{right:22px;animation-delay:-1.4s}
+.nyLantern.l3{left:17%;zoom:.78;animation-delay:-.7s}
+.nyLantern.l4{right:17%;zoom:.78;animation-delay:-2.3s}
+.nyLantern::before{content:"";position:absolute;left:50%;top:0;width:2px;height:20px;background:#5f2416;transform:translateX(-50%)}
+.nyLamp{position:absolute;left:8px;top:18px;width:42px;height:52px;border-radius:46% 46% 42% 42%;background:radial-gradient(circle at 34% 28%,#ff9a72,#cf2f2f 58%,#8e1b1b);border:2px solid #f3cf7a;box-shadow:0 0 20px rgba(255,120,70,.55),inset 0 -8px 12px rgba(90,10,10,.35)}
+.nyLamp::before{content:"";position:absolute;left:-5px;top:-7px;width:48px;height:9px;border-radius:3px;background:linear-gradient(180deg,#ffe08a,#d9a63f);border:1px solid #8a5a1a}
+.nyLamp::after{content:"";position:absolute;left:-5px;bottom:-8px;width:48px;height:9px;border-radius:3px;background:linear-gradient(180deg,#ffe08a,#d9a63f);border:1px solid #8a5a1a}
+.nyTassel{position:absolute;left:50%;top:72px;width:3px;height:24px;background:linear-gradient(180deg,#f3cf7a,#c6922f);transform:translateX(-50%);border-radius:2px}
+.nyTassel::after{content:"";position:absolute;left:-3px;top:22px;width:9px;height:8px;border-radius:0 0 6px 6px;background:#d9a63f}
+.nyHidden .nyBanner,.nyHidden .nyDecor,.nyHidden .nyCanvas{display:none!important}
+@keyframes nySway{0%,100%{transform:rotate(-3.5deg)}50%{transform:rotate(3.5deg)}}
+@keyframes nyFloat{0%,100%{margin-top:0}50%{margin-top:-4px}}
+@keyframes nyGlow{0%,100%{box-shadow:0 2px 0 rgba(60,15,15,.25),0 0 0 rgba(255,210,120,0)}50%{box-shadow:0 2px 0 rgba(60,15,15,.25),0 0 14px rgba(255,210,120,.65)}}
+@media (max-width:760px){.nyBanner{top:76px;gap:6px;padding:6px 10px;flex-wrap:wrap;justify-content:center;border-radius:16px}.nySub{display:none}.nyBanner b{font-size:12px}.nyCountdown{font-size:10px}.nyLantern.l3,.nyLantern.l4{display:none}.nyChip{padding:2px 7px;font-size:10px}}
+
+
+/* v10: 真·全屏地图/关系网 + 无限拖动背景 + AI 镇只留地图 */
+.mapViewport{background:#7cb25a}
+.mapFrame:fullscreen{background:#7cb25a;border:0;border-radius:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.mapFrame:fullscreen .mapViewport{width:100vw;height:100vh;aspect-ratio:auto;max-height:none;max-width:none}
+.mapFrame:fullscreen .mapStage{width:100%;height:100%}
+.mapFrame:fullscreen .mapTools{position:fixed;top:14px;right:14px}
+.mapFrame:fullscreen .mapFoot{display:none}
+#networkPane:fullscreen{width:100vw;height:100vh;max-height:none;max-width:none;margin:0;border:0;border-radius:0;background:#fffefa;padding:16px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+#networkPane:fullscreen .paneHead{flex:0 0 auto}
+#networkPane:fullscreen .networkControls{flex:0 0 auto}
+#networkPane:fullscreen .networkGraph{flex:1 1 auto;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:8px 0}
+#networkPane:fullscreen .networkZoomStage{transform-origin:top center!important}
+#networkPane:fullscreen .networkGraph svg{width:min(92vw,1080px);height:auto}
+#aiMapNote{display:none!important}
+
+/* v10: AI 镇侧边栏地点列表 */
+.aiPlaceRow{padding:6px 0;border-bottom:1px dashed var(--line)}
+.aiPlaceRow:last-child{border-bottom:0}
+.aiPlaceRow>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.aiPlaceRow b{font-size:12px;color:var(--forest)}
+.aiPlaceRow p{margin:2px 0 0;font-size:11px;color:var(--ink-soft);line-height:1.45}

@@ -1,6 +1,6 @@
 {
   "name": "puretown",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "private": true,
   "type": "module",
   "description": "纯纯镇 · AI 居民生活实验（开源精简版）",
@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test",
-    "map": "node scripts/draw-map.mjs"
+    "map": "node scripts/draw-map.mjs",
+    "map:star": "node scripts/draw-star-map.mjs"
   }
 }

@@ -73,11 +73,12 @@
     <section class="townPanel">
       <div class="townHead">
         <div>
-          <h2>纯纯镇</h2>
+          <h2 id="mapTownTitle">纯纯镇</h2>
           <p id="townSub">今日的居民们正在各自生活。</p>
         </div>
         <div class="townBadge" id="townBadge">6 位居民</div>
       </div>
+      <div class="mapTownSwitch" id="mapTownSwitch" role="group" aria-label="切换城镇地图"></div>
       <div class="mapFrame" id="mapFrame">
         <div class="mapTools" role="group" aria-label="地图缩放与全屏">
           <button type="button" id="mapZoomOut" title="缩小地图"><span data-ui-icon="minus"></span></button>
@@ -105,6 +106,13 @@
               <h3 id="mapEmptyTitle">镇子还很安静</h3>
               <p id="mapEmptyText"></p>
             </div>
+          </div>
+          <div class="mapStage aiMapStage" id="aiMapStage" hidden>
+            <img class="mapImage" id="aiMapImage" src="/assets/ai-town-map.svg" alt="AI 城镇像素地图" draggable="false">
+            <div class="aiPlaceLayer" id="aiPlaceLayer"></div>
+            <div class="aiSignLayer" id="aiSignLayer"></div>
+            <div class="aiActorLayer" id="aiActorLayer"></div>
+            <div class="aiMapNote" id="aiMapNote"></div>
           </div>
         </div>
       </div>
@@ -141,6 +149,12 @@
       </div>
       <div id="networkPane" class="pane" hidden>
         <div class="paneHead"><div>关系网络</div><span class="soft">有向关系</span></div>
+        <div class="networkControls">
+          <button type="button" id="netZoomOut" title="缩小"><span data-ui-icon="minus"></span></button>
+          <button type="button" id="netZoomReset" title="重置缩放">100%</button>
+          <button type="button" id="netZoomIn" title="放大"><span data-ui-icon="plus"></span></button>
+          <button type="button" id="netFull" title="全屏"><span data-ui-icon="fullscreen"></span> 全屏</button>
+        </div>
         <div id="networkGraph" class="networkGraph"></div>
         <p class="networkNote">点击居民聚焦 TA 的有向关系，在下方详情里可打开档案；箭头表示 A 对 B 的感觉，线条越粗关系越亲近。</p>
       </div>

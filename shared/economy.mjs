@@ -9,6 +9,8 @@ export const CURRENCY = Object.freeze({
   startingResident: 160,
   startingChild: 20,
   dailyRent: 6,
+  companyRentPerDay: 4,
+  branchRentPerDay: 2,
   companySetup: 20,
   branchCost: 40,
   bankName: '纯纯银行',
@@ -80,7 +82,26 @@ const companyBranches=c=>Array.isArray(c?.branches)?c.branches.length:0;
 export function companyDailyRevenue(company, clock){
   const base=4+companyLevel(company)*2+companyReputation(company)*0.05+companyBranches(company)*3;
   const promo=clock!=null&&Number(company?.promoUntil)>Number(clock)?clampNum(company?.promoBoost,0,COMPANY_PROMOTION.maxBoost,0):0;
-  return Math.max(1,Math.round(base*(1+promo)*companyDemand(company?.price)));
+  // 客户越多，每日市场营收越高（最多 +50%）。旧数据没有客户数时按 0 处理，保持原公式。
+  const customers=clampNum(company?.customers,0,1000,0);
+  const crowd=1+Math.min(0.5,customers/60);
+  return Math.max(1,Math.round(base*(1+promo)*companyDemand(company?.price)*crowd));
+}
+
+// 股票/证券：股价随公司口碑、等级、累计营收和成交而涨跌。
+export function stockPrice(company){
+  return Math.max(1,Math.round(
+    4 + companyLevel(company)*2 + companyReputation(company)*0.3
+      + (Number(company?.totalRevenue)||0)*0.02 + (Number(company?.totalSales)||0)*0.2
+  ));
+}
+
+// 股市行情快照：列出所有正在运营的公司及其当前股价。
+export function stockMarketView(world){
+  return (world?.companies||[]).filter(c=>c&&c.status==='active').map(c=>{
+    const owner=(world.residents||[]).find(r=>r.id===c.ownerId);
+    return {companyId:c.id, companyName:c.name, ownerName:owner?.name||'已离开', price:stockPrice(c)};
+  }).sort((a,b)=>b.price-a.price);
 }
 
 // 居民把时间投入自己的公司/项目时的即时项目收入（按分钟折算）。
@@ -136,7 +157,10 @@ export const TRANSACTION_LABELS = Object.freeze({
   'company-invest': '公司投入',
   'company-setup': '创业投入',
   'company-equity': '股权购买',
-  'company-promo': '公司推广'
+  'company-promo': '公司推广',
+  'company-rent': '店铺租金',
+  'stock-buy': '买入股票',
+  'stock-sell': '卖出股票'
 });
 
 // 全镇经济快照。账本在 world.transactions，余额在居民/玩家身上。

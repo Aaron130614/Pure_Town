@@ -6,14 +6,14 @@
  *   public/assets/town-fx.svg        白天/夜晚都显示的动态层（烟、旗、水、船、喷泉、蝴蝶、蜜蜂、风）
  *   public/assets/town-night-fx.svg  仅夜晚显示的灯光层（窗灯、路灯、码头灯、喷泉边灯、水面倒影）
  *
- * 两张图都是 2400×1600 透明叠加层，坐标与 public/assets/map.svg 完全对齐。
- * 内部仍按旧 1800×1200 坐标编写动画，统一包在 <g transform="scale(4/3)"> 里输出 2400×1600；
+ * 两张图都是 3000×2000 透明叠加层，坐标与 public/assets/map.svg 完全对齐。
+ * 内部仍按旧 1800×1200 坐标编写动画，统一包在 <g transform="scale(4/3)"> 里输出 3000×2000；
  * 这与新 map.svg「旧画面整体 ×4/3」的放大完全一致。唯一的局部差异：街角创业在新地图里下移了 40px
  * （20 设计像素，±40px 局部摊开），所以咖啡馆相关的烟/旗/蒸汽/窗灯在旧坐标里额外 +30y。
  * 只使用 SVG 基础图元 + SMIL <animate>/<animateTransform>；无脚本、无外链、无字体、无 <image>。
  * 用法：node scripts/draw-town-fx.mjs
  *
- * 坐标对齐速查（新成品 2400×1600 / 旧 1800×1200 空间）：
+ * 坐标对齐速查（新成品 3000×2000 / 旧 1800×1200 空间）：
  *   建筑/路牌：home 440,570 · cafe 420,690 · bookstore 1030,570 · plaza 1250,930 ·
  *              gym 1780,570 · store 1970,650 · park 460,1240 · dock 1740,1240
  *   喷泉中心 (1388,808)；河面 y≈1424–1600；桥 x≈1160–1320；码头平台 x≈1600–1900。
@@ -26,11 +26,11 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const ASSET_DIR = path.join(ROOT, 'public', 'assets');
-// 内部动画坐标仍按旧 1800×1200 编写；成品尺寸放大到 2400×1600（与 map.svg 等比 4/3）。
+// 内部动画坐标仍按旧 1800×1200 编写；成品尺寸放大到 3000×2000（与 map.svg 等比 4/3）。
 const W = 1800;
 const H = 1200;
-const OUT_W = 2400;
-const OUT_H = 1600;
+const OUT_W = 3000;
+const OUT_H = 2000;
 const FX_SCALE = OUT_W / W;
 // 咖啡馆局部下移 40 新成品像素 = 旧坐标空间 +30。
 const CAFE_DY = 30;

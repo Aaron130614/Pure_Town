@@ -5,14 +5,29 @@ import {INITIAL_BUILDINGS} from '../shared/layout.mjs';
 
 export const newId=()=>randomUUID();
 
+function sleepSync(ms){
+  try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms)}catch{const end=Date.now()+ms;while(Date.now()<end){}}
+}
 function readJSON(file,fallback){
-  if(!existsSync(file))return structuredClone(fallback);
-  return JSON.parse(readFileSync(file,'utf8'));
+  const tryRead=p=>{try{return JSON.parse(readFileSync(p,'utf8'))}catch{return null}};
+  if(existsSync(file)){const v=tryRead(file);if(v)return v;}
+  if(existsSync(file+'.bak')){const v=tryRead(file+'.bak');if(v)return v;}
+  return structuredClone(fallback);
 }
 function writeJSON(file,value){
   const temp=file+'.tmp';
-  writeFileSync(temp,JSON.stringify(value),{mode:0o600});
-  renameSync(temp,file);
+  const data=JSON.stringify(value);
+  writeFileSync(temp,data,{mode:0o600});
+  let lastErr=null;
+  for(let i=0;i<6;i++){
+    try{renameSync(temp,file);lastErr=null;break}
+    catch(err){lastErr=err;if(!['EPERM','EACCES','EBUSY'].includes(err?.code))break;sleepSync(30*(i+1));}
+  }
+  if(lastErr){
+    try{writeFileSync(file,data,{mode:0o600})}
+    catch(err){console.error('[store] 保存失败，继续运行：',err?.code||err?.message||err);}
+  }
+  try{writeFileSync(file+'.bak',data,{mode:0o600})}catch{}
 }
 
 export function emptyApi(){return {baseUrl:'',model:'',apiKeyEnc:'',style:'openai'}}

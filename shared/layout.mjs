@@ -1,4 +1,5 @@
 // 纯纯镇地图坐标、地点与步行路线。服务端和地图绘制脚本共用。
+import {AI_TOWN_EDGES,aiTownLocations} from './towns.mjs';
 // 2400×1600（3:2）：由 1800×1200 整体等比放大 4/3，相对位置保持不变；仅把挤得最近的
 // 街角创业向下挪了 40px（在 ±40px 的局部摊开范围内），让公寓/街角创业的站位不再重叠。
 export const MAP={width:2400,height:1600,tile:16};
@@ -36,6 +37,32 @@ export const PLOTS=[
   {id:'plot-se',name:'东南空地',short:'东南',x:2170,y:1280,hub:'dock',desc:'码头东侧的临河空地，傍晚风景很好。'}
 ];
 
+// 每个地点同时容纳的人数上限：满员后镇民不能再前往（已经在场的人不会被赶走；施工建造不受此限）。
+export const LOCATION_CAPACITY=Object.freeze({
+  home:12,
+  cafe:6,
+  bookstore:5,
+  gym:4,
+  store:5,
+  plaza:7,
+  park:5,
+  dock:5,
+  'xing-home':8,
+  'xing-plaza':6,
+  'xing-dock':4,
+  'xing-station':4,
+  'xing-park':5,
+  'xing-market':5,
+  'xing-studio':4,
+  'xing-cafe':4
+});
+export function locationCapacity(world,locId){
+  const id=String(locId||'');
+  if(LOCATION_CAPACITY[id]!=null)return LOCATION_CAPACITY[id];
+  if(id.startsWith('plot-'))return 4;
+  return 4;
+}
+
 // 地图路牌文字 / 木质招牌的视觉中心（2400×1600 地图坐标，供 UI 叠可点击热区；与 map.svg 对齐）。
 // 与旧 1800×1200 值的关系：整体 ×4/3；cafe 额外 +40y（局部摊开）。
 export const PLACE_LABEL={
@@ -66,7 +93,8 @@ export const BUILDING_TYPES=[
   {id:'store',name:'创客空间',short:'创客',desc:'带有展示厅、直播间、仓储间和会议室的创客空间。'},
   {id:'workshop',name:'工坊',short:'工坊',desc:'修理东西、做木工和手工的工作室。'},
   {id:'studio',name:'工作室',short:'工作室',desc:'画画、写作、录音或做设计的创作空间。'},
-  {id:'garden',name:'花园',short:'花园',desc:'种花、种菜、晒太阳的社区花园。'}
+  {id:'garden',name:'花园',short:'花园',desc:'种花、种菜、晒太阳的社区花园。'},
+  {id:'bank',name:'银行',short:'银行',desc:'存钱、取钱、借款、还钱，以及股票证券交易的地方。'}
 ];
 
 // 开局不再预置诊所、镇公所和学堂；原来的三个地块现在是可自由建设的空地。
@@ -97,12 +125,29 @@ export function allLocations(world){
       desc:plot.desc,tags:['空地','待建'],plotId:plot.id,built:false,homeFor:null,ownerId:null
     };
   });
-  // AI 自治镇没有画在主地图上：用虚拟 hub 让引擎、提示词和角色档案能识别它。
-  const hubs=(world?.towns||[]).filter(t=>t&&t.hub&&t.id!=='chun').map(t=>({
-    id:t.hub,name:t.name,short:t.short||t.name,kind:'town',x:3000,y:800,
-    desc:t.description||'',tags:['AI自治','跨海'],virtual:true
-  }));
-  return [...LOCATIONS,...extra,...hubs];
+  // 每个 AI 镇都有自己的一组基础地点（各自有独立地图、居民、公司和来往）。
+  const aiPlaces=(world?.towns||[]).filter(t=>t&&t.id&&t.id!=='chun').flatMap(aiTownLocations);
+  return [...LOCATIONS.map(l=>({...l,townId:'chun'})),...extra.map(l=>({...l,townId:'chun'})),...aiPlaces];
+}
+export function townIdOfLocation(world,id){
+  const loc=allLocations(world).find(l=>l.id===id);
+  return loc?.townId||'chun';
+}
+function aiTownNodes(world){
+  const out=[];
+  for(const town of world?.towns||[]){
+    if(!town||town.id==='chun')continue;
+    for(const l of aiTownLocations(town))out.push({id:l.id,x:l.x,y:l.y});
+  }
+  return out;
+}
+function aiTownEdges(world){
+  const out=[];
+  for(const town of world?.towns||[]){
+    if(!town||town.id==='chun')continue;
+    for(const [a,b] of AI_TOWN_EDGES)out.push([`${town.id}-${a}`,`${town.id}-${b}`]);
+  }
+  return out;
 }
 export function locationById(world,id){return allLocations(world).find(l=>l.id===id)||null}
 
@@ -180,8 +225,8 @@ export function routePoints(from,to){
 
 // 带动态地块/建筑的最短路：每块地通过一个已有路口接入路网。
 function routeWithNodes(world,from,to){
-  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y}))];
-  const edges=[...NAV_EDGES,...PLOTS.map(p=>[p.id,p.hub])];
+  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y})),...aiTownNodes(world)];
+  const edges=[...NAV_EDGES,...PLOTS.map(p=>[p.id,p.hub]),...aiTownEdges(world)];
   const adj=new Map(nodes.map(n=>[n.id,[]]));
   for(const [a,b] of edges){
     const A=nodes.find(n=>n.id===a),B=nodes.find(n=>n.id===b);
@@ -211,7 +256,7 @@ function routeWithNodes(world,from,to){
 }
 
 export function routePointsIn(world,from,to){
-  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y}))];
+  const nodes=[...NAV_NODES,...PLOTS.map(p=>({id:p.id,x:p.x,y:p.y})),...aiTownNodes(world)];
   return routeWithNodes(world,from,to).map(id=>{
     const n=nodes.find(n=>n.id===id);
     return n?[n.x,n.y]:[0,0];
