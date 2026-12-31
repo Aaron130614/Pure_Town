@@ -155,6 +155,45 @@ test('旧公司缺少招牌时，加载世界会按公司名自动补挂',t=>{
   assert.equal(company.sign?.hungBy,a.id,'补挂的招牌仍记在创始人名下');
 });
 
+test('老板可以给公司投广告，推广期内每日市场营收提高',async t=>{
+  const store=makeStore(t);
+  const chat=async(api,{messages})=>{
+    const system=messages.find(m=>m.role==='system')?.content||'';
+    if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
+    if(nameOf(messages)==='阿澈')return {thought:'给公司投一轮广告。',place:'home',activity:'work',action:'给公司投放广告',duration:20,mood:'认真',company:{action:'promote',amount:40}};
+    return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
+  };
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const world=store.world;
+  const a=world.residents.find(r=>r.name==='阿澈');
+  const company={id:'test-company-promo',name:'阿澈设计事务所',type:'设计工作室',product:'插画/海报',price:24,ownerId:a.id,locationId:'cafe',status:'active',reputation:2,level:1,capital:20,totalRevenue:0,totalSales:0,branches:[],investors:[],sign:{text:'阿澈设计事务所',hungClock:world.clock,hungBy:a.id},promoUntil:0,promoBoost:0,foundedClock:world.clock,foundedAt:Date.now(),lastSettleDay:null};
+  world.companies.push(company);a.companyId=company.id;a.money=100;
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;}
+  a.nextThinkAt=world.clock;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>company.promoUntil>world.clock&&a.money===60);
+  engine.stop();
+  assert.equal(company.promoBoost,0.2,'40 币广告 = +20% 每日市场营收');
+  assert.ok(company.promoUntil>=world.clock+700&&company.promoUntil<=world.clock+740,'广告持续约 12 个模拟小时');
+  assert.ok(world.transactions.some(t=>t.type==='company-promo'&&t.from===a.id&&t.amount===40));
+  assert.ok(world.events.some(e=>e.type==='company'&&/投放广告/.test(e.text)));
+  const expected=companyDailyRevenue(company,20*60);
+  const base=companyDailyRevenue({...company,promoUntil:0},20*60);
+  assert.ok(expected>base,'推广期每日市场营收应高于未推广');
+  const day=Math.floor(world.clock/1440)+1;
+  for(const r of world.residents){r.location='home';r.status='idle';r.chatId=null;r.moving=null;r.plan=null;r.activity=null;r.nextThinkAt=world.clock+99999;r.lastRentDay=day;}
+  world.clock=20*60-1;
+  world.paused=false;
+  engine.start();
+  await waitFor(()=>company.totalRevenue>0);
+  engine.stop();
+  assert.equal(company.totalRevenue,expected,'广告提升后的市场营收到账');
+  assert.equal(a.money,60+expected,'老板拿到提升后的每日市场营收');
+});
+
 test('居民可以入股别人的公司，并按持股比例分享每日市场营收',async t=>{
   const store=makeStore(t);
   const chat=async(api,{messages})=>{

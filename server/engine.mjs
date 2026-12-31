@@ -5,7 +5,7 @@ import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,career
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
 import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
-import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE} from '../shared/economy.mjs';
+import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE,COMPANY_PROMOTION} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 
@@ -217,6 +217,9 @@ export class Engine{
       const signText=cleanText(typeof rawSign==='string'?rawSign:(rawSign&&typeof rawSign==='object'?rawSign.text:''),18)||company.name||'公司';
       const sign={text:signText,hungClock:Number(rawSign?.hungClock)||Number(company.foundedClock)||0,hungBy:rawSign?.hungBy||company.ownerId||null};
       if(!company.sign||company.sign.text!==sign.text||company.sign.hungClock!==sign.hungClock||company.sign.hungBy!==sign.hungBy){company.sign=sign;changed=true}
+      // 推广：到点自动失效；数值做边界清理。
+      company.promoUntil=Math.max(0,Number(company.promoUntil)||0);
+      company.promoBoost=clamp(Number(company.promoBoost)||0,0,COMPANY_PROMOTION.maxBoost);
     }
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
@@ -335,6 +338,7 @@ export class Engine{
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
       reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],investors:[],
       sign:{text:signText,hungClock:this.world.clock,hungBy:res.id},
+      promoUntil:0,promoBoost:0,
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
     };
     this.world.companies??=[];
@@ -459,6 +463,19 @@ export class Engine{
       if(price!==company.price){
         company.price=price;
         this.#recordEvent('company',`${res.name} 把「${company.name}」的定价调整为 ${price} 纯纯币。`,{actorIds:[res.id]});
+      }
+    }else if(action==='promote'){
+      const amount=clamp(Math.round(Number(plan.amount)||0),COMPANY_PROMOTION.minAmount,COMPANY_PROMOTION.maxAmount);
+      if(amount>0){
+        const prevActive=Number(company.promoUntil)>this.world.clock;
+        const prevBoost=prevActive?Number(company.promoBoost)||0:0;
+        const boost=Math.round(Math.min(COMPANY_PROMOTION.maxBoost,Math.max(COMPANY_PROMOTION.boostPerCoin*amount,prevBoost))*1000)/1000;
+        this.#charge(res,amount,'company-promo',`为「${company.name}」投放广告`,company.locationId||'home');
+        company.promoBoost=boost;
+        company.promoUntil=Math.max(Number(company.promoUntil)||0,this.world.clock+COMPANY_PROMOTION.durationMinutes);
+        const pct=Math.round(boost*100);
+        this.#recordEvent('company',`${res.name} 花 ${amount} 纯纯币给「${company.name}」投放广告：接下来 12 个模拟小时每日市场营收 +${pct}%。`,{actorIds:[res.id]});
+        this.#addMemory(res,`我给公司「${company.name}」投了${amount}纯纯币广告，接下来 12 个模拟小时每日市场营收提高 ${pct}%。`,'work',5);
       }
     }else if(action==='close'){
       company.status='closed';company.closedClock=this.world.clock;res.companyId=null;
@@ -982,6 +999,9 @@ export class Engine{
         const target=cleanText(String(data.company.target||data.company.company||data.company.name||''),40);
         const amount=Math.round(Number(data.company.amount)||0);
         if(target&&amount>=COMPANY_SHARE.minAmount&&amount<=COMPANY_SHARE.maxAmount)companyPlan={action:'buyshares',target,amount};
+      }else if(action==='promote'){
+        const amount=Math.round(Number(data.company.amount)||0);
+        if(amount>=COMPANY_PROMOTION.minAmount&&amount<=COMPANY_PROMOTION.maxAmount)companyPlan={action:'promote',amount};
       }else if(action==='close'){companyPlan={action:'close'};}
     }
     // 自由赠予：只能送给镇上的其他居民；用户没有可直接转账的钱包。
@@ -1559,7 +1579,7 @@ export class Engine{
         company.lastSettleDay=day;
         const owner=this.#resident(company.ownerId);
         if(!owner){company.status='closed';continue;}
-        const revenue=companyDailyRevenue(company);
+        const revenue=companyDailyRevenue(company,this.world.clock);
         company.totalRevenue=(Number(company.totalRevenue)||0)+revenue;
         company.reputation=clamp((Number(company.reputation)||0)+1,0,100);
         this.#refreshCompanyLevel(company);

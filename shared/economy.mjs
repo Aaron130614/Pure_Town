@@ -49,6 +49,15 @@ export const COMPANY_SHARE = Object.freeze({
   maxAmount: 200
 });
 
+// 广告/推广：老板花钱给自己的公司打广告，一段时间内提高每日市场营收。
+export const COMPANY_PROMOTION = Object.freeze({
+  minAmount: 5,
+  maxAmount: 100,
+  durationMinutes: 720,
+  boostPerCoin: 0.005,
+  maxBoost: 0.5
+});
+
 export function companyTypeFor(text=''){
   const s=String(text||'');
   return COMPANY_TYPES.find(c=>c.keywords.split(',').some(k=>k&&s.includes(k)))||null;
@@ -67,9 +76,11 @@ const companyReputation=c=>clampNum(c?.reputation,0,100,0);
 const companyBranches=c=>Array.isArray(c?.branches)?c.branches.length:0;
 
 // 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
-export function companyDailyRevenue(company){
+// 传入当前时钟时，处于推广期的公司会按 promoBoost 提高每日市场营收。
+export function companyDailyRevenue(company, clock){
   const base=4+companyLevel(company)*2+companyReputation(company)*0.05+companyBranches(company)*3;
-  return Math.max(1,Math.round(base*companyDemand(company?.price)));
+  const promo=clock!=null&&Number(company?.promoUntil)>Number(clock)?clampNum(company?.promoBoost,0,COMPANY_PROMOTION.maxBoost,0):0;
+  return Math.max(1,Math.round(base*(1+promo)*companyDemand(company?.price)));
 }
 
 // 居民把时间投入自己的公司/项目时的即时项目收入（按分钟折算）。
@@ -124,7 +135,8 @@ export const TRANSACTION_LABELS = Object.freeze({
   'company-sale': '居民购买',
   'company-invest': '公司投入',
   'company-setup': '创业投入',
-  'company-equity': '股权购买'
+  'company-equity': '股权购买',
+  'company-promo': '公司推广'
 });
 
 // 全镇经济快照。账本在 world.transactions，余额在居民/玩家身上。
@@ -141,6 +153,7 @@ export function economyStats(world) {
   const totalSpent = sumType(['purchase', 'meal', 'rent', 'player-buy']);
   const totalGifts = sumType(['gift', 'player-gift']);
   const totalInvested = sumType(['company-invest','company-setup','company-equity']);
+  const companyPromoSpend = sumType(['company-promo']);
   const avgMoney = residents.length ? Math.round((residentMoney / residents.length) * 10) / 10 : 0;
   return {
     currency: CURRENCY,
@@ -153,6 +166,7 @@ export function economyStats(world) {
     totalSpent,
     totalGifts,
     totalInvested,
+    companyPromoSpend,
     companyCount: companies.length,
     companyRevenue,
     companySales: transactions.filter(t=>t.type==='company-sale').length,
