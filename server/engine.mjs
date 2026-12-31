@@ -1022,10 +1022,20 @@ export class Engine{
       loc=locs.find(l=>text.includes(l.name)||text.includes(l.short))
         ||locs.find(l=>l.id===res.location)||locs[0];
     }
-    // 跨镇只能走跨海大桥/码头/铁路；在星港镇时不能直接步行去主镇地点，在主镇时也不能直接步行到星港镇。
+    // 跨镇只能走跨海大桥/码头/铁路。模型选了另一座镇的地点却没填 travel 时，
+    // 不把它硬按在原地，而是按它的意图自动安排跨海交通，让两镇真的来往起来。
     if(!travel){
-      if(res.location===AI_TOWN.id)loc=locs.find(l=>l.id===AI_TOWN.id)||loc;
-      else if(loc.id===AI_TOWN.id)loc=locs.find(l=>l.id===res.location)||locs[0];
+      const fromTown=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
+      const toTown=loc.id===AI_TOWN.id?AI_TOWN.id:'chun';
+      const wantsFound=!!data.company&&typeof data.company==='object'&&cleanText(String(data.company.action||'found'),12).toLowerCase()==='found';
+      if(wantsFound&&res.townId===AI_TOWN.id&&res.location===AI_TOWN.id){
+        // 星港镇居民本地创业：place 写了主镇地点也留在星港镇开公司。
+        loc=locs.find(l=>l.id===AI_TOWN.id)||loc;
+      }else if(toTown!==fromTown){
+        const text=`${actionRaw} ${thoughtRaw}`;
+        const via=/铁路|火车|列车/.test(text)?'rail':/码头|渡轮|渡船|坐船/.test(text)?'dock':'bridge';
+        travel={to:toTown,via};
+      }
     }
     // Optional construction project.
     let build=null;
