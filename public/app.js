@@ -5,6 +5,7 @@ import {buildingSvg} from '/buildings.js';
 import {isIndoorLocation,interiorFor,residentFloorIndex} from '/shared/interiors.mjs';
 import {interiorFloorSvg,interiorFloorSpots,interiorFloorObjects,FLOOR_WIDTH,FLOOR_HEIGHT} from '/interior.js';
 import {uiIconSvg,uiIconName,hydrateUiIcons} from '/ui-icons.js';
+import {AI_TOWN} from '/shared/towns.mjs';
 
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -88,7 +89,7 @@ const statusOf=r=>{
 };
 const statusPill=r=>{const s=statusOf(r);return `<span class="statusPill ${s.cls}">${esc(s.label)}</span>`};
 const eventIconName=type=>({movein:'door',move:'walk',action:'sparkle',chat_start:'chat','chat-start':'chat',conversation:'coffee',growth:'sprout',diary:'diary',error:'warning',system:'wheat',leave:'wave',rename:'pencil',self:'leaf',romance:'heart',marriage:'ring',birth:'baby',build:'construction','build-done':'house',player:'person',newcomer:'people',earn:'coin',spend:'coin',gift:'coin',job:'briefcase',company:'briefcase'}[type]||'dot');
-const eventTypeLabel=type=>({movein:'搬入',move:'出门',action:'日常',chat_start:'相遇','chat-start':'相遇',conversation:'对话',growth:'变化',diary:'日记',error:'卡住',system:'小镇',leave:'离开',rename:'改名',self:'自我变化',romance:'恋爱',marriage:'结婚',birth:'新生命',build:'建设','build-done':'完工',player:'用户',newcomer:'用户互动',earn:'收入',spend:'消费',gift:'赠予',job:'方向',company:'公司'}[type]||'动态');
+const eventTypeLabel=type=>({movein:'搬入',move:'出门',action:'日常',chat_start:'相遇','chat-start':'相遇',conversation:'对话',growth:'变化',diary:'日记',error:'卡住',system:'小镇',travel:'跨镇',leave:'离开',rename:'改名',self:'自我变化',romance:'恋爱',marriage:'结婚',birth:'新生命',build:'建设','build-done':'完工',player:'用户',newcomer:'用户互动',earn:'收入',spend:'消费',gift:'赠予',job:'方向',company:'公司'}[type]||'动态');
 const REL_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
 const needText=value=>value>=75?'很好':value>=50?'不错':value>=30?'有点低':'很低';
 function needBars(r){
@@ -365,7 +366,7 @@ function renderMap(){
     $('mapEmptyTitle').textContent='镇子还很安静';
     $('mapEmptyText').textContent='还没有居民。点击「创建角色」，让第一位居民搬进来吧。';
   }
-  const indoor=state.residents.filter(r=>!r.moving&&isIndoorLocation(state.world,r.location)).length;
+  const indoor=state.residents.filter(r=>r.location!==AI_TOWN.id&&!r.moving&&isIndoorLocation(state.world,r.location)).length;
   const note=$('mapIndoorNote');
   if(note){
     note.hidden=indoor===0;
@@ -375,6 +376,7 @@ function renderMap(){
   syncBaseHits();
   syncBuildings();
   syncCompanySigns();
+  syncTownLinks();
   computeMapSlots();
   syncActors();
 }
@@ -429,7 +431,7 @@ function mapSlotMetrics(){
 }
 function mapForbiddenZones(m){
   const zones=[];
-  const locations=state?.world?.locations||LOCATIONS;
+  const locations=(state?.world?.locations||LOCATIONS).filter(l=>!l.virtual);
   const buildings=state?.world?.buildings||[];
   for(const l of locations){
     // Keep roughly one character body of clear space around each anchor/sign.
@@ -463,7 +465,7 @@ function computeMapSlots(){
   const blocked=(x,y)=>zones.some(z=>x>z.x&&x<z.x+z.w&&y>z.y&&y<z.y+z.h);
   const entries=[];
   for(const r of state.residents){
-    if(r.moving||isIndoorLocation(state.world,r.location))continue;
+    if(r.location===AI_TOWN.id||r.moving||isIndoorLocation(state.world,r.location))continue;
     entries.push({id:r.id,locId:r.location});
   }
   const groups=new Map();
@@ -578,10 +580,32 @@ function syncCompanySigns(){
   layer.innerHTML=html.join('');
   layer.hidden=!html.length;
 }
+function syncTownLinks(){
+  if(!state)return;
+  const layer=$('townLinkLayer');
+  if(!layer)return;
+  if(!layer.dataset.built){
+    layer.addEventListener('click',e=>{
+      const button=e.target.closest('[data-town-link]');
+      if(!button)return;
+      e.stopPropagation();
+      setActiveTab(button.dataset.townLink);
+    });
+    layer.dataset.built='1';
+  }
+  const town=(state.world?.towns||[]).find(t=>t.id===AI_TOWN.id);
+  if(!town){layer.innerHTML='';layer.hidden=true;return;}
+  const dock=placeLabel('dock'),plaza=placeLabel('plaza');
+  const html=[];
+  if(dock)html.push(`<button type="button" class="townLink" data-town-link="${AI_TOWN.id}" style="left:${dock.x.toFixed(2)}%;top:calc(${dock.y.toFixed(2)}% + 20px)" title="跨海大桥 / 码头渡轮：纯纯镇 ⇄ 星港镇"><span>跨海大桥 · 码头</span><b>→ 星港镇</b></button>`);
+  if(plaza)html.push(`<button type="button" class="townLink" data-town-link="${AI_TOWN.id}" style="left:${plaza.x.toFixed(2)}%;top:calc(${plaza.y.toFixed(2)}% + 20px)" title="跨海铁路：纯纯镇 ⇄ 星港镇"><span>跨海铁路</span><b>→ 星港镇</b></button>`);
+  layer.innerHTML=html.join('');
+  layer.hidden=!html.length;
+}
 function syncActors(){
   if(!state)return;
   const layer=$('actorLayer');
-  const visible=state.residents.filter(r=>r.moving||!isIndoorLocation(state.world,r.location));
+  const visible=state.residents.filter(r=>r.location!==AI_TOWN.id&&(r.moving||!isIndoorLocation(state.world,r.location)));
   const ids=new Set(visible.map(r=>r.id));
   for(const [id,el] of actorEls){
     if(!ids.has(id)){el.remove();actorEls.delete(id)}
@@ -765,6 +789,7 @@ function setActiveTab(tab){
   $('networkPane').hidden=tab!=='network';
   $('talksPane').hidden=tab!=='talks';
   $('economyPane').hidden=tab!=='economy';
+  $('xingPane').hidden=tab!=='xing';
   $('sideSearchBox').hidden=tab!=='residents';
   renderSidebar();
 }
@@ -772,6 +797,7 @@ function renderSidebar(){
   if(!state)return;
   $('residentTabCount').textContent=state.residents.length;
   $('residentCount').textContent=state.residents.length;
+  if($('xingTabCount'))$('xingTabCount').textContent=state.residents.filter(r=>r.townId===AI_TOWN.id).length;
   $('myCount').textContent=state.me.ownedCount?`· 我的 ${state.me.ownedCount} 位`:'';
   $('talkCount').textContent=state.conversations.length?state.conversations.length+' 场':'';
   $('sideSearchBox').hidden=activeTab!=='residents';
@@ -790,11 +816,47 @@ function renderSidebar(){
   renderTalks();
   renderNetwork();
   renderEconomy();
+  renderXing();
 }
 function renderLocationFilterClick(){
   $('locationFilter').onclick=e=>{
     if(!e.target.closest('[data-clear-filter]'))return;
     locationFilter='';renderSidebar();syncPlaces();
+  };
+}
+function renderXing(){
+  if(!state)return;
+  const pane=$('xingPane');
+  if(!pane)return;
+  const town=(state.world?.towns||[]).find(t=>t.id===AI_TOWN.id);
+  if(!town){pane.innerHTML='<p class="emptyNote">星港镇尚未建立。</p>';return;}
+  const residents=state.residents.filter(r=>r.townId===AI_TOWN.id);
+  const visitors=state.residents.filter(r=>r.townId!==AI_TOWN.id&&r.location===AI_TOWN.id);
+  const companies=(state.world?.companies||[]).filter(c=>c.locationId===AI_TOWN.id&&c.status!=='closed');
+  const trips=(state.events||[]).filter(e=>e.type==='travel').slice(0,12);
+  const routes=(AI_TOWN.routes||[]).map(r=>`<div class="aiRoute"><b>${esc(r.name)}</b><span>${esc(r.desc)}</span></div>`).join('');
+  const personCard=r=>`<button type="button" class="resCard aiPerson" data-resident="${esc(r.id)}">
+    <span class="resAvatar">${avatar(r)}</span>
+    <span class="resInfo">
+      <span class="resLine"><span class="resName">${esc(r.name)}</span><span class="ownerTag ai">AI 自治</span>${statusPill(r)}</span>
+      <span class="resMeta"><span class="resMetaText">${esc(r.job||r.identity||'镇民')} · ${esc(loc(r.location)?.name||'星港镇')} · 热情 ${fmtAmount(r.enthusiasm||68)}</span></span>
+      <span class="resAction">${esc(r.action||'正在想下一步…')}${r.company?' · 公司：「'+esc(r.company.name)+'」':''}</span>
+    </span>
+  </button>`;
+  const tripRows=trips.length?trips.map(e=>`<div class="aiTrip"><span>D${timeParts(e.clock).day} ${pad(timeParts(e.clock).hour)}:${pad(timeParts(e.clock).minute)}</span><p>${esc(e.text)}</p></div>`).join(''):'<p class="emptyNote">还没有跨镇往来。居民会用跨海大桥、码头渡轮或跨海铁路来往。</p>';
+  const companyRows=companies.length?companies.map(c=>`<div class="aiCompany"><b>${esc(c.name)}</b><span class="soft">${esc(c.ownerName||'')} · 招牌「${esc(c.sign?.text||c.name)}」 · 营收 ${coinIcon(11)}${fmtAmount(c.totalRevenue)}</span></div>`).join(''):'<p class="emptyNote">星港镇还没有公司；AI 居民正在自己决定要不要创业。</p>';
+  pane.innerHTML=`
+    <div class="paneHead"><div><b>${esc(town.name)}</b> <span class="ownerTag ai">AI 完全自治</span></div><span class="soft">${residents.length} 位居民 · ${companies.length} 家公司</span></div>
+    <div class="aiTownIntro"><p>${esc(town.motto||'')}</p><p class="soft">${esc(town.description||'')}</p></div>
+    <div class="aiTownWarning">玩家完全无权干涉星港镇：不能创建、编辑、移除、对话或控制这里的居民；他们由 AI 自己创建、自己生活、自己经营公司。你只能观察和看他们来往。</div>
+    <section class="aiTownBlock"><h4>跨镇连接</h4><div class="aiRoutes">${routes}</div></section>
+    <section class="aiTownBlock"><h4>星港镇居民 <span class="soft">${residents.length} 位</span></h4><div class="aiTownPeople">${residents.map(personCard).join('')||'<p class="emptyNote">还没有居民。</p>'}</div></section>
+    ${visitors.length?`<section class="aiTownBlock"><h4>来访纯纯镇的居民 <span class="soft">${visitors.length} 位</span></h4><div class="aiTownPeople">${visitors.map(personCard).join('')}</div></section>`:''}
+    <section class="aiTownBlock"><h4>星港镇公司 <span class="soft">${companies.length} 家</span></h4><div class="aiCompanyList">${companyRows}</div></section>
+    <section class="aiTownBlock"><h4>最近跨镇来往</h4><div class="aiTripList">${tripRows}</div></section>`;
+  pane.onclick=e=>{
+    const card=e.target.closest('[data-resident]');
+    if(card)openResident(card.dataset.resident);
   };
 }
 function renderResidents(){
@@ -1319,8 +1381,8 @@ function renderResidentDialog(force=false){
   const diaries=[...(r.diary||[])].reverse().slice(0,6);
   const rels=others.map(o=>relationBlock(r,o)).join('');
   const canEdit=r.canEdit;
-  const canChat=!r.isChild;
-  const ownerLabel=r.isChild?'镇上的孩子':(r.ownerId==='town'?'纯纯镇 · 自主居民':(r.owned?'我的角色':(r.ownerName||'其他居民')));
+  const canChat=r.canChat!==false&&!r.isChild;
+  const ownerLabel=r.aiManaged?'星港镇 · AI 完全自治居民':(r.isChild?'镇上的孩子':(r.ownerId==='town'?'纯纯镇 · 自主居民':(r.owned?'我的角色':(r.ownerName||'其他居民'))));
   const family=(state.world?.families||[]).find(f=>(f.partners||[]).includes(r.id));
   const spouse=family?state.residents.find(x=>x.id!==r.id&&family.partners.includes(x.id)):null;
   const kids=family?((family.children||[]).map(c=>state.residents.find(x=>x.id===c.id)||c).filter(Boolean)):[];
@@ -1951,7 +2013,8 @@ function chatPlace(r){
 function openChat(residentId=''){
   if(!state)return;
   const target=residentId?resident(residentId):null;
-  if(residentId&&target?.isChild){chatResidentId='';toast('孩子还太小，暂时不能对话。','err');}
+  if(residentId&&target?.aiManaged){chatResidentId='';toast('星港镇居民由 AI 完全自主驱动，玩家无权与他们对话。','err');}
+  else if(residentId&&target?.isChild){chatResidentId='';toast('孩子还太小，暂时不能对话。','err');}
   else if(residentId&&target){chatResidentId=target.id;chatDraft='';}
   else if(chatResidentId&&!resident(chatResidentId))chatResidentId='';
   if(!$('chatDialog').open)$('chatDialog').showModal();
@@ -1972,9 +2035,9 @@ function renderChat(force=false){
   if(!force&&chatStateSig()===chatSig)return;
   chatSig=chatStateSig();
   const top=body.scrollTop;
-  const residents=[...state.residents];
+  const residents=[...state.residents].filter(r=>r.canChat!==false);
   let selected=resident(chatResidentId);
-  if(selected?.isChild){chatResidentId='';selected=null;}
+  if(selected?.isChild||selected?.canChat===false){chatResidentId='';selected=null;}
   const roster=residents.length?residents.map(r=>{
     const on=r.id===chatResidentId;
     return `<button type="button" class="chatPerson${on?' on':''}" data-chat-resident="${esc(r.id)}"${r.isChild?' disabled title="孩子还太小，暂时不能对话"':''}>

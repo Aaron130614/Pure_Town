@@ -96,6 +96,7 @@
             <img class="townFxImage townFxNight" src="/assets/town-night-fx.svg" alt="" aria-hidden="true" draggable="false">
             <div class="placeLayer" id="placeLayer"></div>
             <div class="signLayer" id="signLayer" aria-label="公司招牌"></div>
+            <div class="townLinkLayer" id="townLinkLayer"></div>
             <div class="actorLayer" id="actorLayer"></div>
             <div class="ambientLayer" id="ambientLayer" aria-hidden="true"></div>
             <div class="mapIndoorNote" id="mapIndoorNote" hidden></div>
@@ -119,6 +120,7 @@
         <button type="button" data-tab="network">关系图</button>
         <button type="button" data-tab="talks">对话</button>
         <button type="button" data-tab="economy">经济</button>
+        <button type="button" data-tab="xing">星港镇 <span id="xingTabCount">0</span></button>
       </div>
       <div class="sideSearch" id="sideSearchBox" hidden>
         <input id="residentSearch" type="search" placeholder="搜索角色名、身份或地点" aria-label="搜索角色">
@@ -151,6 +153,7 @@
         <div class="paneHead"><div>纯纯镇经济</div><span class="soft">实时</span></div>
         <div id="economyBody" class="econBody"></div>
       </div>
+      <div id="xingPane" class="pane xingPane" hidden></div>
     </aside>
   </main>
 </div>

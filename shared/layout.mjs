@@ -97,7 +97,12 @@ export function allLocations(world){
       desc:plot.desc,tags:['空地','待建'],plotId:plot.id,built:false,homeFor:null,ownerId:null
     };
   });
-  return [...LOCATIONS,...extra];
+  // AI 自治镇没有画在主地图上：用虚拟 hub 让引擎、提示词和角色档案能识别它。
+  const hubs=(world?.towns||[]).filter(t=>t&&t.hub&&t.id!=='chun').map(t=>({
+    id:t.hub,name:t.name,short:t.short||t.name,kind:'town',x:3000,y:800,
+    desc:t.description||'',tags:['AI自治','跨海'],virtual:true
+  }));
+  return [...LOCATIONS,...extra,...hubs];
 }
 export function locationById(world,id){return allLocations(world).find(l=>l.id===id)||null}
 

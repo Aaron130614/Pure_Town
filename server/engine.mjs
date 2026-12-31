@@ -8,6 +8,7 @@ import {DEMO_RESIDENTS} from './demo.mjs';
 import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE,COMPANY_PROMOTION} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
+import {AI_TOWN,AI_TOWN_PROFILES} from '../shared/towns.mjs';
 
 const SIM_MINUTES_PER_SECOND=2;
 const MAX_TOTAL_RESIDENTS=48;
@@ -112,10 +113,11 @@ export function normalizeActivity(raw,action=''){
 }
 
 export class Engine{
-  constructor({store,concurrency=2,chat=chatJson,resolve=resolveApi,onChange=()=>{}}){
+  constructor({store,concurrency=2,chat=chatJson,resolve=resolveApi,onChange=()=>{},aiTown=false}){
     this.store=store;
     this.world=store.world;
     this.db=store.db;
+    this.aiTownEnabled=!!aiTown;
     this.chat=chat;
     this.resolve=resolve;
     this.limiter=new Limiter(concurrency);
@@ -166,6 +168,8 @@ export class Engine{
       if(!res.relations.player){res.relations.player={label:'刚认识',affinity:0,trust:10};changed=true}
       if(!Array.isArray(res.selfChanges)){res.selfChanges=[];changed=true}
       res.isChild??=false;
+      if(!Number.isFinite(Number(res.enthusiasm))){res.enthusiasm=68;changed=true}
+      res.enthusiasm=clamp(Number(res.enthusiasm)||68,0,100);
       if(!Number.isFinite(Number(res.money))){res.money=res.isChild?CURRENCY.startingChild:CURRENCY.startingResident;changed=true}
       if(!Number.isFinite(Number(res.savings))){res.savings=0;changed=true}
       if(!Number.isFinite(Number(res.debt))){res.debt=0;changed=true}
@@ -253,6 +257,7 @@ export class Engine{
       company.promoUntil=Math.max(0,Number(company.promoUntil)||0);
       company.promoBoost=clamp(Number(company.promoBoost)||0,0,COMPANY_PROMOTION.maxBoost);
     }
+    if(this.#ensureAiTown())changed=true;
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
       const company=this.world.companies.find(c=>c.id===res.companyId&&c.status==='active'&&c.ownerId===res.id);
@@ -260,6 +265,52 @@ export class Engine{
     }
     ensureStaffing(this.world);
     if(changed)this.#touch();
+  }
+  #ensureAiTown(){
+    if(!this.aiTownEnabled)return false;
+    let changed=false;
+    this.world.towns=Array.isArray(this.world.towns)?this.world.towns:[];
+    if(!this.world.towns.some(t=>t.id==='chun')){
+      this.world.towns.unshift({id:'chun',name:'纯纯镇',kind:'player',autonomy:'player',foundedClock:0,hub:null,description:'玩家与 AI 居民共同生活的主镇。'});
+      changed=true;
+    }
+    let town=this.world.towns.find(t=>t.id===AI_TOWN.id);
+    if(!town){
+      town={...AI_TOWN,kind:'ai',autonomy:'full',foundedClock:this.world.clock};
+      this.world.towns.push(town);
+      changed=true;
+    }
+    const existing=(this.world.residents||[]).filter(r=>r.townId===AI_TOWN.id);
+    if(!existing.length){
+      for(const profile of AI_TOWN_PROFILES)this.#addAiTownResident(profile,town);
+      this.#recordEvent('system',`AI 在跨海对岸建立了「${town.name}」，第一批居民由 AI 自己生成，玩家无权干涉。`);
+      changed=true;
+    }
+    return changed;
+  }
+  #addAiTownResident(profile,town){
+    const data=this.#validateResidentInput(profile);
+    const day=Math.floor(this.world.clock/1440)+1;
+    const res={
+      id:randomUUID(),ownerId:'ai-town',townId:AI_TOWN.id,aiManaged:true,aiCreated:true,
+      name:data.name,identity:data.identity,job:data.job,age:data.age,
+      personality:data.personality,interests:data.interests,speaking:data.speaking,goal:data.goal,
+      secret:data.secret,appearance:data.appearance,
+      homeId:AI_TOWN.id,homeName:`${town.name} · 海风公寓`,routine:routineFor({...data,townId:AI_TOWN.id,homeId:AI_TOWN.id}),
+      isChild:false,parents:[],selfChanges:[],
+      location:AI_TOWN.id,status:'idle',activity:null,action:'刚刚在星港镇安顿下来',actionUntil:null,
+      mood:profile.mood||'干劲十足',thought:'',error:'',nextThinkAt:this.world.clock+20,
+      needs:{energy:84,social:58,fun:54,hunger:76},relations:{},memories:[],diary:[],
+      growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
+      money:CURRENCY.startingResident,savings:0,debt:0,lastRentDay:day,
+      actionPay:null,userSuggestion:null,lastFacility:null,companyId:null,enthusiasm:82
+    };
+    this.#initMainline(res,false);
+    this.world.residents.push(res);
+    this.#relationsForNew(res);
+    this.#recordEvent('movein',`${res.name} 在${town.name}被 AI 创建并搬入。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我在${town.name}醒来。这里没有玩家主人，我的人生由我自己决定。`,'life',5);
+    return res;
   }
   // 人物主线：初始身份决定职业方向、核心兴趣和开公司的大方向。
   #initMainline(res,legacy=false){
@@ -363,11 +414,14 @@ export class Engine{
     const price=clamp(Math.round(Number(data.price)||preset?.price||20),1,300);
     if(!this.#companyAllowed(res,type,product))return null;
     const placeRaw=cleanText(String(data.place||data.location||''),20);
-    const place=['home','cafe','bookstore','gym','store'].includes(placeRaw)?placeRaw:'home';
+    let place=['home','cafe','bookstore','gym','store'].includes(placeRaw)?placeRaw:'home';
+    if(res.townId===AI_TOWN.id)place=AI_TOWN.id;
+    else if(placeRaw===AI_TOWN.id&&(this.world.towns||[]).some(t=>t.id===AI_TOWN.id))place=AI_TOWN.id;
     const signText=cleanText(data.sign??data.signText,18)||name;
     this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
     const company={
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
+      townId:res.townId||'chun',
       reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],investors:[],
       sign:{text:signText,hungClock:this.world.clock,hungBy:res.id},
       promoUntil:0,promoBoost:0,
@@ -378,6 +432,7 @@ export class Engine{
     res.companyId=company.id;
     this.#recordEvent('company',`${res.name} 开了一家自己的公司「${name}」（${type}，定价 ${price} 币）。`,{actorIds:[res.id]});
     this.#recordEvent('company',`${res.name} 亲手在公司门口挂上了招牌「${signText}」。`,{actorIds:[res.id]});
+    res.enthusiasm=clamp((Number(res.enthusiasm)||68)+10,0,100);
     this.#addMemory(res,`我开了自己的公司「${name}」，主要做${product}；我亲手挂上了招牌「${signText}」。`,'work',8,[]);
     this.#touch();
     return company;
@@ -641,7 +696,7 @@ export class Engine{
       needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
       growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
       money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,
-      userSuggestion:null,lastFacility:null,companyId:null
+      userSuggestion:null,lastFacility:null,companyId:null,enthusiasm:68
     };
     this.#initMainline(res,false);
     this.world.residents.push(res);
@@ -656,6 +711,7 @@ export class Engine{
     const user=this.db.users.find(u=>u.id===userId);
     const res=this.#resident(residentId);
     if(!user||!res)throw new Error('角色不存在');
+    if(res.aiManaged)throw Object.assign(new Error('星港镇是 AI 完全自治镇，玩家无权修改这里的居民'),{status:403});
     if(res.ownerId!==userId)throw Object.assign(new Error('只能修改自己的角色'),{status:403});
     const data=this.#validateResidentInput(input,res);
     const designChanged=!!input&&typeof input==='object'&&['identity','job','interests','goal'].some(k=>Object.prototype.hasOwnProperty.call(input,k));
@@ -684,6 +740,7 @@ export class Engine{
     const user=this.db.users.find(u=>u.id===userId);
     const res=this.#resident(residentId);
     if(!user||!res)throw new Error('角色不存在');
+    if(res.aiManaged)throw Object.assign(new Error('星港镇是 AI 完全自治镇，玩家无权移除这里的居民'),{status:403});
     if(res.ownerId!==userId)throw Object.assign(new Error('只能移除自己的角色'),{status:403});
     this.#removeResidentInternal(res,'居民本人');
     this.#touch();
@@ -716,16 +773,17 @@ export class Engine{
     this.#touch();
   }
   #setRelationsAllRoommates(){
-    for(const a of this.world.residents){
+    const main=this.world.residents.filter(r=>r.townId!==AI_TOWN.id);
+    for(const a of main){
       a.relations??={};
-      for(const b of this.world.residents){
+      for(const b of main){
         if(a.id===b.id)continue;
         a.relations[b.id]={affinity:4,trust:14,label:'室友'};
       }
     }
   }
   seedDemo(adminId){
-    if(this.world.residents.length)throw new Error('小镇里已经有居民了。要重新开始，请先重置小镇。');
+    if(this.world.residents.some(r=>r.townId!==AI_TOWN.id))throw new Error('小镇里已经有居民了。要重新开始，请先重置小镇。');
     for(const demo of DEMO_RESIDENTS){
       const data=this.#validateResidentInput(demo);
       const res={
@@ -738,7 +796,7 @@ export class Engine{
         mood:demo.mood||'有点新鲜',thought:'',error:'',nextThinkAt:this.world.clock,
         needs:{energy:82,social:55,fun:52,hunger:72},relations:{},memories:[],diary:[],
         growth:[],moves:0,talks:0,createdAt:Date.now(),moving:null,plan:null,chatId:null,
-        money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,companyId:null
+        money:CURRENCY.startingResident,lastRentDay:Math.floor(this.world.clock/1440)+1-(this.world.clock%1440>=360?0:1),actionPay:null,companyId:null,enthusiasm:68
       };
       this.#initMainline(res,false);
       this.world.residents.push(res);
@@ -747,7 +805,7 @@ export class Engine{
     this.world.companies=[];
     ensureStaffing(this.world);
     this.#setRelationsAllRoommates();
-    for(const res of this.world.residents)this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
+    for(const res of this.world.residents)if(res.townId!==AI_TOWN.id)this.#addMemory(res,'我和五位新室友一起搬进了纯纯公寓。大家看起来都还不熟。','life',5);
     this.#recordEvent('system','六位新居民搬进了纯纯公寓。纯纯镇的故事开始了。');
     this.#touch();
   }
@@ -771,6 +829,7 @@ export class Engine{
     this.world.lastError=null;
     this.lastError=null;
     delete this.world.player;
+    if(this.aiTownEnabled)this.#ensureAiTown();
     this.#recordEvent('system','小镇重新开始了；镇民和用户都回到了新的起点。');
     this.#touch();
   }
@@ -946,6 +1005,13 @@ export class Engine{
     const placeRaw=cleanText(String(data.place??''),40);
     const actionRaw=cleanText(data.action,80).replace(/[。．.!！?？\s]+$/,'');
     const thoughtRaw=cleanText(data.thought??data.thoughts,260);
+    let travel=null;
+    if(data.travel&&typeof data.travel==='object'){
+      const to=cleanText(String(data.travel.to||data.travel.town||''),12).toLowerCase();
+      const via=cleanText(String(data.travel.via||''),12).toLowerCase();
+      const from=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
+      if(['chun',AI_TOWN.id].includes(to)&&to!==from&&['bridge','dock','rail'].includes(via))travel={to,via};
+    }
     let loc=locs.find(l=>l.id===placeRaw)||locs.find(l=>l.name===placeRaw||l.short===placeRaw);
     if(!loc){
       // The model occasionally leaves place empty or uses a place name in the
@@ -953,6 +1019,11 @@ export class Engine{
       const text=`${placeRaw} ${actionRaw} ${thoughtRaw}`;
       loc=locs.find(l=>text.includes(l.name)||text.includes(l.short))
         ||locs.find(l=>l.id===res.location)||locs[0];
+    }
+    // 跨镇只能走跨海大桥/码头/铁路；在星港镇时不能直接步行去主镇地点，在主镇时也不能直接步行到星港镇。
+    if(!travel){
+      if(res.location===AI_TOWN.id)loc=locs.find(l=>l.id===AI_TOWN.id)||loc;
+      else if(loc.id===AI_TOWN.id)loc=locs.find(l=>l.id===res.location)||locs[0];
     }
     // Optional construction project.
     let build=null;
@@ -1060,17 +1131,33 @@ export class Engine{
       }
     }
     return {
-      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,company:companyPlan,
+      place:loc.id,activity,duration,talkTo:target?.id||null,build,lifeEvent,job,purchase,gift,bank,company:companyPlan,travel,
       action:actionRaw||('在'+loc.name+'待一会儿'),
       mood:cleanText(data.mood,10)||'平静',
       thought:thoughtRaw
     };
+  }
+  #applyTravel(res,travel){
+    if(!travel||!['chun',AI_TOWN.id].includes(travel.to))return false;
+    const from=res.location===AI_TOWN.id?AI_TOWN.id:'chun';
+    if(travel.to===from)return false;
+    const viaLabel={bridge:'跨海大桥',dock:'码头渡轮',rail:'跨海铁路'}[travel.via]||'跨海交通';
+    const dest=travel.to===AI_TOWN.id?AI_TOWN.id:(travel.via==='rail'?'plaza':'dock');
+    const fromName=placeName(this.world,res.location),toName=placeName(this.world,dest);
+    res.location=dest;res.moving=null;res.status='idle';res.activity=null;res.plan=null;res.chatId=null;res.actionUntil=null;
+    res.action=`乘${viaLabel}从${fromName}前往${toName}`;res.nextThinkAt=this.world.clock+45;
+    res.enthusiasm=clamp((Number(res.enthusiasm)||68)+2,0,100);
+    this.#recordEvent('travel',`${res.name} 乘${viaLabel}从${fromName}前往${toName}。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我乘${viaLabel}从${fromName}去了${toName}。`,'life',3);
+    this.#touch();
+    return true;
   }
   #applyPlan(res,plan){
     if(!this.#alive(res))return;
     res.mood=plan.mood;
     res.thought=plan.thought;
     res.plan=plan;
+    if(plan.travel&&this.#applyTravel(res,plan.travel))return;
     if(plan.job&&plan.job!==res.job&&this.#jobAllowed(res,plan.job)){
       const old=res.job||'无业';
       res.job=plan.job;
@@ -1496,6 +1583,7 @@ export class Engine{
       const pay=Math.min(cash,debt,amount);
       if(pay<=0){this.#addMemory(res,'我想还钱，但手头现金不够。','life',2);return}
       res.money=cash-pay;res.debt=debt-pay;
+      res.enthusiasm=clamp((Number(res.enthusiasm)||68)+5,0,100);
       this.#recordTx('repay',res.id,'bank',pay,'偿还银行欠款','bank');
       this.#addMemory(res,`我还了银行${pay}纯纯币。`,'life',3);
     }
@@ -1576,6 +1664,7 @@ export class Engine{
     company.reputation=clamp((Number(company.reputation)||0)+Math.max(1,Math.round(pay.minutes/40)),0,100);
     this.#refreshCompanyLevel(company);
     res.money=(Number(res.money)||0)+amount;
+    res.enthusiasm=clamp((Number(res.enthusiasm)||68)+3,0,100);
     this.#recordTx('company-project','market',res.id,amount,`${company.name}项目收入（${pay.minutes}分钟）`,company.locationId||res.location);
     this.#recordEvent('company',`${res.name} 经营「${company.name}」${pay.minutes}分钟，项目收入 ${amount} 纯纯币。`,{actorIds:[res.id]});
     this.#addMemory(res,`我经营自己的公司「${company.name}」${pay.minutes}分钟，项目收入${amount}纯纯币。`,'work',3);
@@ -1602,6 +1691,19 @@ export class Engine{
           const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
           if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
         }
+        // 有现金时自动还一部分欠款，保留至少 10 币生活费；让“还钱”真的会发生。
+        if(res.debt>0&&(Number(res.money)||0)>15){
+          const pay=Math.min(res.debt,Math.round(((Number(res.money)||0)-10)*0.5));
+          if(pay>0){
+            res.money=(Number(res.money)||0)-pay;res.debt=Math.max(0,(Number(res.debt)||0)-pay);
+            res.enthusiasm=clamp((Number(res.enthusiasm)||68)+2,0,100);
+            this.#recordTx('repay',res.id,'bank',pay,'自动偿还部分欠款','bank');
+            this.#addMemory(res,`我自动还了银行${pay}纯纯币，欠款少了一点。`,'life',2);
+          }
+        }
+        // 热情：越有公司、越有欠款压力、越缺现金，越会主动找事做；每天缓慢回升。
+        const hasCompany=!!this.#companyOf(res.id);
+        res.enthusiasm=clamp((Number(res.enthusiasm)||68)+(hasCompany?1:0)+(res.debt>0?2:0)+((Number(res.money)||0)<20?2:0),0,100);
       }
     }
     if(minute>=20*60){
@@ -1616,6 +1718,7 @@ export class Engine{
         company.reputation=clamp((Number(company.reputation)||0)+1,0,100);
         this.#refreshCompanyLevel(company);
         const ownerShare=this.#distributeDailyRevenue(company,revenue);
+        owner.enthusiasm=clamp((Number(owner.enthusiasm)||68)+1,0,100);
         const dividend=revenue-ownerShare;
         this.#recordEvent('company',`「${company.name}」今天市场营收 ${revenue} 纯纯币${dividend>0?`（其中 ${dividend} 纯纯币分给股东）`:''}（老板 ${owner.name}）。`,{actorIds:[owner.id]});
         this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${ownerShare} 纯纯币${dividend>0?`（公司总营收 ${revenue}，${dividend} 分给股东）`:''}。`,'work',3);
@@ -1626,6 +1729,7 @@ export class Engine{
   async userTalk(residentId,text){
     const res=this.#resident(residentId);
     if(!res)throw new Error('这位居民不在镇上');
+    if(res.aiManaged)throw Object.assign(new Error('星港镇居民由 AI 完全自主驱动，玩家无权与他们对话或干涉'),{status:403});
     if(res.isChild)throw new Error('孩子还太小，还不会聊天');
     const message=cleanText(String(text||''),240);
     if(message.length<1)throw new Error('先写一句想说的话');

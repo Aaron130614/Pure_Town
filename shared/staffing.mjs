@@ -25,7 +25,7 @@ export const STAFF_TITLES={
 const titleFor=kind=>STAFF_TITLES[kind]||{manager:'负责人',employee:'员工'};
 
 export function staffingLocations(world){
-  return allLocations(world).filter(l=>l.kind!=='plot'&&l.id!=='player')
+  return allLocations(world).filter(l=>l.kind!=='plot'&&!l.virtual&&l.id!=='player')
     .filter(l=>{
       const b=(world.buildings||[]).find(x=>(x.plotId||x.id)===l.id);
       return !b||b.built!==false;

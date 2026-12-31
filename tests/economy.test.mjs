@@ -304,9 +304,11 @@ test('银行利息每天只结算一次，不会每个 tick 复利爆炸',async 
   app.engine.setPaused(true);
   const s=await admin('/api/state');
   const after=s.body.residents.find(r=>r.id===a.id);
-  // 欠款 5000 × 0.001 = 5，只应增加一次到 5005，绝不能滚成天文数字。
-  assert.equal(after.debt,5005,'利息应每天只结算一次');
+  // 欠款 5000 × 0.001 = 5，只应增加一次利息；之后自动还债会再减少一部分。
+  const debtInterest=s.body.world.economy.transactions.filter(t=>t.type==='interest'&&t.from===a.id);
+  assert.equal(debtInterest.length,1,'欠款利息每天只结算一次');
   assert.ok(after.debt<5100,'欠款不能被多个 tick 复利滚大');
+  assert.ok(after.debt<5005,'有现金时应自动偿还一部分欠款');
 });
 
 test('银行与余额不为负：存款/取款/借款，吃饭不够时转成欠款',async t=>{

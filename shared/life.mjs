@@ -16,6 +16,7 @@ export function workplaceFor(identity=''){
 
 // 一天 24 小时的软作息。居民仍由模型决定，但会知道“这个时间通常该做什么”。
 export function routineFor(resident){
+  if(resident?.townId==='xing')return [{start:0,end:1440,label:'在星港镇生活',place:'xing'}];
   const home=resident?.homeId||'home';
   const work=workplaceFor(resident?.job||resident?.identity);
   const workPlace=work.place;

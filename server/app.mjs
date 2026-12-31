@@ -14,7 +14,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='8.6.0';
+export const APP_VERSION='9.0.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -102,10 +102,12 @@ function stateResident(r,user,owners,companies=[]){
     return {companyId:c.id,companyName:c.name,stake:Number(inv?.stake)||0,amount:Number(inv?.amount)||0};
   });
   return {
-    id:r.id,ownerId:r.ownerId,ownerName:owners.get(r.ownerId)||'纯纯镇',
-    owned,canEdit:owned,
+    id:r.id,ownerId:r.ownerId,ownerName:r.aiManaged?'AI 自治镇':(owners.get(r.ownerId)||'纯纯镇'),
+    owned,canEdit:!r.aiManaged&&owned,canChat:!r.aiManaged&&!r.isChild,
+    aiManaged:!!r.aiManaged,aiCreated:!!r.aiCreated,townId:r.townId||'chun',
+    enthusiasm:Math.round(Number(r.enthusiasm)||68),
     name:r.name,identity:r.identity,job:r.job||r.identity,age:r.age,personality:r.personality,interests:r.interests||[],
-    speaking:r.speaking,goal:r.goal,secret:owned?(r.secret||''):'',
+    speaking:r.speaking,goal:r.goal,secret:(!r.aiManaged&&owned)?(r.secret||''):'',
     appearance:r.appearance,location:r.location,status:r.status,activity:r.activity,action:r.action,
     lastAction:r.lastAction||'',actionUntil:r.actionUntil,mood:r.mood,thought:r.thought||'',
     error:r.error||'',nextThinkAt:r.nextThinkAt,needs:r.needs,
@@ -184,6 +186,7 @@ function stateView(store,engine,user){
       buildings:world.buildings||[],
       families:world.families||[],
       staffing:staffingList(world),
+      towns:world.towns||[],
       companies:companyView(world),
       economy:economyView(world)
     },
@@ -200,9 +203,9 @@ function stateView(store,engine,user){
   };
 }
 
-export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETOWN_AI_CONCURRENCY)||2,chat,resolve,autostart=true}={}){
+export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETOWN_AI_CONCURRENCY)||2,chat,resolve,autostart=true,aiTown=false}={}){
   const store=new Store(dataDir||env.PURETOWN_DATA||'./data',env);
-  const engine=new Engine({store,concurrency,chat,resolve});
+  const engine=new Engine({store,concurrency,chat,resolve,aiTown});
   if(Number.isInteger(store.db.settings.aiConcurrency))engine.setConcurrency(store.db.settings.aiConcurrency);
   if(autostart)engine.start();
   const attempts=new Map();

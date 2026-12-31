@@ -1569,3 +1569,28 @@ dialog.modal.editorModal{width:min(940px,96vw)}
 .interiorSignBadge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1.5px solid #6b4a28;border-radius:5px;background:linear-gradient(180deg,#fff2c2,#f5d98a);color:#49351e;font-weight:800;box-shadow:1px 2px 0 rgba(58,40,20,.18)}
 .interiorSignBadge small{font-size:9px;font-weight:600;color:#7a5a32}
 @media (max-width:760px){.companySign{max-width:126px;font-size:9px;padding:1px 6px 1px 9px}}
+
+/* v9.0: 双镇连接与星港镇面板 */
+.townLinkLayer{position:absolute;inset:0;z-index:6;pointer-events:none}
+.townLink{position:absolute;transform:translate(-50%,0);pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 8px;border:1.5px solid #5d4429;border-radius:7px;background:linear-gradient(180deg,#fff8e7,#f3dfb4);color:#49351e;font-size:9px;font-weight:800;line-height:1.2;box-shadow:0 2px 0 rgba(58,40,20,.3),0 4px 8px rgba(27,46,36,.15);cursor:pointer;white-space:nowrap}
+.townLink b{font-size:10px;color:#31506a}
+.townLink:hover,.townLink:focus-visible{filter:brightness(1.04);box-shadow:0 0 0 2px rgba(255,248,225,.9),0 3px 9px rgba(27,46,36,.28)}
+.ownerTag.ai{background:#e6eef8;border-color:#a9c0d8;color:#31506a}
+.xingPane{padding-bottom:18px}
+.xingPane .paneHead{align-items:center}
+.aiTownIntro{margin:0 0 8px;padding:9px 11px;border:1px solid #c9d5df;border-radius:10px;background:linear-gradient(150deg,#f4f9fd,#e7f0f7);font-size:11px;line-height:1.55;color:#3d4d5c}
+.aiTownIntro p{margin:0 0 3px}
+.aiTownWarning{margin:0 0 10px;padding:8px 10px;border:1.5px dashed #b67a5a;border-radius:9px;background:#fff4ea;color:#7c4a30;font-size:10.5px;line-height:1.55;font-weight:700}
+.aiTownBlock{margin:0 0 12px;padding:9px 10px;border:1px solid rgba(120,100,60,.18);border-radius:11px;background:rgba(255,250,235,.7)}
+.aiTownBlock h4{margin:0 0 7px;font-size:12px}
+.aiRoutes{display:grid;gap:5px}
+.aiRoute{display:flex;flex-direction:column;gap:1px;padding:5px 7px;border:1px solid #c9d5df;border-radius:8px;background:#f8fbfd;font-size:10px;line-height:1.4;color:#46586a}
+.aiRoute b{color:#2f4d66}
+.aiTownPeople,.aiCompanyList,.aiTripList{display:flex;flex-direction:column;gap:5px}
+.aiPerson{width:100%;text-align:left}
+.aiCompany{display:flex;flex-direction:column;gap:1px;padding:5px 7px;border:1px solid rgba(120,100,60,.18);border-radius:8px;background:#fffaf0;font-size:11px}
+.aiCompany b{color:#5c4215}
+.aiTrip{display:flex;flex-direction:column;gap:1px;padding:4px 0;border-bottom:1px dashed rgba(120,100,60,.18);font-size:10.5px}
+.aiTrip:last-child{border-bottom:0}
+.aiTrip span{font-size:9px;color:#8a7a5f}
+.aiTrip p{margin:0;line-height:1.45;color:#4d4438}
