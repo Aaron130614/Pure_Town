@@ -945,7 +945,9 @@ export class Engine{
     // decisions in flight as the model limiter allows leaves the others idle
     // (and available as conversation partners).
     let thinking=this.world.residents.reduce((n,r)=>n+(r.status==='thinking'?1:0),0);
-    for(const res of [...this.world.residents]){
+    // 按“最该思考”的先后排队：否则排在前面的主镇居民会一直占满并发，
+    // 星港镇的 AI 居民永远轮不到（即使他们已经等了很久）。
+    for(const res of [...this.world.residents].sort((a,b)=>(Number(a.nextThinkAt)||0)-(Number(b.nextThinkAt)||0))){
       if(res.isChild)continue;
       if(thinking>=this.limiter.limit)break;
       if(this.busy.has(res.id)||res.chatId)continue;

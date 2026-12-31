@@ -117,7 +117,10 @@ export function decisionMessages(world,resident){
     '你的人物主线由一开始的身份决定：职业方向、核心兴趣和开公司的大方向都要沿着这条主线发展；可以更具体、更深入，但不能突然转行到完全不相关的领域（例如编程→摄影）。',
     '你现在热情和干劲很足。不要长期停在原地或无所事事：有公司就主动经营、做项目、接单、开分店、投广告；缺钱或欠银行钱就优先赚钱、还债；还没公司就按主线去开公司。把想做的事往前推，而不是只停留在计划里。',
     '纯纯镇和星港镇由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，必须用 travel 跨镇；没有 travel 不能直接走到另一座镇。',
-    '如果你还没有公司：你心里那个开公司的想法就是现在最想做成的事。不要再只停留在计划；只要时机允许，这次决策就优先把 company 填成 {"action":"found",...}，开一家与主线一致的公司。',
+    resident.location===AI_TOWN.id
+      ?(resident.townId===AI_TOWN.id?'你现在在星港镇本地，活动地点固定是 xing。想去北坡空地、码头、公寓等纯纯镇地点，必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}；否则活动只能写在星港镇本地，不要写去主镇地点。':'你现在在星港镇做客，想回纯纯镇必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}。')
+      :(resident.townId===AI_TOWN.id?'你现在在纯纯镇做客，想回星港镇必须在 travel 填 {"to":"xing","via":"bridge|dock|rail"}。':''),
+    '如果你还没有公司：开公司是你当前最想做成的事。不要再只停留在计划或先忙别的；这次决策就把 company 填成 {"action":"found",...}，开一家与主线一致的公司。',
     '只输出一个 JSON 对象，不要 Markdown，不要解释，不要替别人说话。'
   ].join('\n');
   const minute=world.clock%1440;
@@ -143,7 +146,7 @@ export function decisionMessages(world,resident){
     `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
     `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
     `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
-    `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"cafe|bookstore|gym|store|home","sign":"招牌文字（可选，默认用公司名，最多18字）"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金；开张时你会亲自动手，在公司门口挂上自己的招牌（招牌会出现在小镇地图和创业空间门口）。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"promote","amount":金额} 投放广告（${COMPANY_PROMOTION.minAmount}–${COMPANY_PROMOTION.maxAmount} 币，12 个模拟小时内每日市场营收提高，最多 +${Math.round(COMPANY_PROMOTION.maxBoost*100)}%；只影响每日市场营收，不影响项目收入和居民购买）、{"action":"close"} 关掉公司。`,
+    `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"cafe|bookstore|gym|store|home|xing（星港镇居民写 xing）","sign":"招牌文字（可选，默认用公司名，最多18字）"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金；开张时你会亲自动手，在公司门口挂上自己的招牌（招牌会出现在小镇地图和创业空间门口）。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"promote","amount":金额} 投放广告（${COMPANY_PROMOTION.minAmount}–${COMPANY_PROMOTION.maxAmount} 币，12 个模拟小时内每日市场营收提高，最多 +${Math.round(COMPANY_PROMOTION.maxBoost*100)}%；只影响每日市场营收，不影响项目收入和居民购买）、{"action":"close"} 关掉公司。`,
     `**入股别人的公司**：在 company 里填 {"action":"buyShares","target":"公司名","amount":金额}。1 纯纯币 = ${COMPANY_SHARE.stakePerCoin*100}% 股份，外部股东合计最多 ${COMPANY_SHARE.maxOutsideStake*100}%；钱会付给那家公司的老板，你成为股东，按持股比例分享它的每日市场营收（不分享项目收入和居民购买）。不能买自己的公司，最少 ${COMPANY_SHARE.minAmount} 币。`,
     `**跨镇来往**：纯纯镇和星港镇由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，在 travel 里填 {"to":"xing","via":"bridge|dock|rail"}（去星港镇）或 {"to":"chun","via":"bridge|dock|rail"}（回纯纯镇）；到星港镇后本地地点是 xing；回纯纯镇时走桥/渡轮到 dock，走铁路到 plaza。没有 travel 不能直接跨镇。`,
     `**热情**：你的热情会随经营公司、接项目、还债而上升；热情高时优先把公司/工作/赚钱往前推。欠银行的钱会自动还一部分，但主动多赚、多还，日子会更快好起来。`,
