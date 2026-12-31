@@ -375,7 +375,9 @@ function renderMap(){
   const hint=$('mapHint');if(hint)hint.textContent=aiTown?'星港镇地图（居民与公司信息在右侧「AI镇」栏查看）':'可拖动地图到镇外草场（共 12 块地）· 点击建筑进入平面图 · 点击户外居民查看档案';
   renderMapSwitch();
   if(aiTown){renderAiMap(aiTown);return;}
-  const empty=state.residents.filter(r=>loc(r.location)?.townId==='chun').length===0;
+  // 空镇判断看「本镇还有没有居民」，不能看居民当前是否在主图：
+  // 居民去星港镇串门时，主图仍然要正常显示，不能盖上「镇子还很安静」的遮罩。
+  const empty=state.residents.filter(r=>(r.townId||'chun')==='chun').length===0;
   $('mapEmpty').hidden=!empty;
   if(empty){
     $('mapEmptyTitle').textContent='镇子还很安静';

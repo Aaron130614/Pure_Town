@@ -1788,3 +1788,8 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 
 #networkPane:fullscreen .netFocusChips{max-height:20%}
 #networkPane:fullscreen .netDetail{top:auto!important;bottom:16px!important;right:16px!important;max-height:min(58vh,calc(100% - 190px))!important}
+
+
+/* v16: 地图边缘羽化 + 南侧河道延伸成圆润湖湾，消除矩形边界和河水截断感 */
+#mapStage > .mapImage{-webkit-mask-image:url('/assets/map-mask.png');mask-image:url('/assets/map-mask.png');-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.mapWaterExt{position:absolute;left:0;top:100%;width:100%;height:auto;z-index:0;pointer-events:none;image-rendering:pixelated;user-select:none}
