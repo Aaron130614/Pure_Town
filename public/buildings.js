@@ -242,41 +242,46 @@ export function buildingSvg(kind, { name = '', style = '' } = {}) {
       break;
     }
     case 'store': {
-      // 平顶小楼 + 遮阳棚 + 两扇大橱窗
-      r(12, 42, 136, 26, outline); r(16, 45, 128, 20, p.roof); r(16, 45, 128, 4, p.roofDark);
-      r(12, 40, 136, 4, outline); r(12, 42, 136, 2, p.roofDark);
-      for (let i = 0; i < 10; i++) r(20 + i * 12, 59, 7, 3, p.wallDark);
-      r(48, 26, 64, 22, outline); r(50, 28, 60, 18, '#fff6e0'); r(50, 28, 60, 2, '#fffdf3'); r(50, 44, 60, 2, '#d9b77a');
-      r(56, 48, 3, 10, p.trim); r(101, 48, 3, 10, p.trim);
-      drawMotif(motifName, 71, 30, 1);
-      r(16, 66, 128, 50, outline); r(20, 69, 120, 45, p.wall); r(20, 106, 120, 8, p.wallDark);
-      for (let i = 0; i < 4; i++) r(20, 78 + i * 8, 120, 1, '#00000012');
-      awning(18, 72, 124, { h: 13 });
-      windowBox(30, 90, 38, 22, { shelf: true, glass: '#cdeff0' });
-      windowBox(94, 90, 38, 22, { shelf: true, glass: '#cdeff0' });
-      doorBox(70, 92, 28, 26, { fill: '#4f6f6a', glassTop: true, step: true });
-      r(28, 86, 3, 4, '#ffe08a'); r(126, 86, 3, 4, '#ffe08a');
-      plant(22, 106, 0.9); plant(138, 106, 0.9);
+      // 两层临街小楼：上层住家/办公，下层店铺、遮阳棚和大橱窗。
+      r(48, 4, 64, 18, outline); r(50, 6, 60, 14, '#fff6e0'); r(50, 6, 60, 2, '#fffdf3'); r(50, 18, 60, 2, '#d9b77a');
+      r(56, 20, 3, 8, p.trim); r(101, 20, 3, 8, p.trim); drawMotif(motifName, 71, 7, 1);
+      r(12, 24, 136, 18, outline); r(16, 27, 128, 12, p.roof); r(16, 27, 128, 4, p.roofDark); r(12, 22, 136, 4, outline);
+      for (let i = 0; i < 10; i++) r(20 + i * 12, 35, 7, 3, p.wallDark);
+      r(16, 40, 128, 74, outline); r(20, 43, 120, 68, p.wall);
+      for (let i = 0; i < 5; i++) r(20, 50 + i * 8, 120, 1, '#00000012');
+      windowBox(30, 48, 20, 14, { curtain: '#f0b8b0' });
+      windowBox(70, 48, 20, 14, { curtain: '#f0b8b0' });
+      windowBox(110, 48, 20, 14, { curtain: '#f0b8b0' });
+      r(20, 68, 120, 3, p.wallDark);
+      awning(18, 72, 124, { h: 12 });
+      windowBox(28, 92, 36, 18, { shelf: true, glass: '#cdeff0' });
+      windowBox(96, 92, 36, 18, { shelf: true, glass: '#cdeff0' });
+      doorBox(68, 90, 32, 26, { fill: '#4f6f6a', glassTop: true, step: true });
+      r(22, 108, 116, 6, p.wallDark);
+      r(26, 86, 3, 4, '#ffe08a'); r(130, 86, 3, 4, '#ffe08a');
+      plant(22, 108, 0.8); plant(138, 108, 0.8);
       break;
     }
     case 'cafe': {
-      chimney(118, 12, 28);
-      pitchedRoof(24, 8, { x0: 8, x1: 152 });
-      r(18, 60, 124, 54, outline); r(22, 63, 116, 48, p.wall);
-      for (let i = 0; i < 5; i++) r(22, 74 + i * 8, 116, 1, '#00000014');
+      // 两层咖啡馆：屋顶招牌、上层窗、遮阳棚、带咖啡杯贴纸的大橱窗。
+      chimney(118, 4, 26);
+      pitchedRoof(12, 8, { x0: 8, x1: 152 });
+      r(18, 44, 124, 70, outline); r(22, 47, 116, 64, p.wall);
+      for (let i = 0; i < 5; i++) r(22, 58 + i * 8, 116, 1, '#00000014');
       r(22, 106, 116, 5, p.wallDark);
-      r(48, 12, 64, 22, outline); r(50, 14, 60, 18, '#fff6e0'); r(50, 14, 60, 2, '#fffdf3'); r(50, 30, 60, 2, '#d9b77a');
-      r(56, 34, 3, 8, p.trim); r(101, 34, 3, 8, p.trim);
-      drawMotif('cup', 71, 16, 1);
-      awning(18, 72, 124, { stripe: p.accent, h: 14 });
-      // 大橱窗（带咖啡杯贴纸）
-      windowBox(32, 92, 48, 20, { glass: '#cdeff0', shelf: false });
-      r(44, 96, 22, 8, '#fff8ea'); r(43, 100, 26, 5, '#fff8ea'); r(64, 97, 4, 4, '#fff8ea'); r(46, 98, 18, 2, '#7a4a2e'); r(46, 106, 18, 2, '#e8d7b8');
-      doorBox(96, 90, 28, 30, { fill: '#6f4631', glassTop: true, step: true });
-      windowBox(34, 88, 14, 14, { flower: 'pink' });
-      plant(26, 106, 0.9); plant(138, 106, 0.9);
-      // 门口小黑板
-      r(130, 94, 3, 12, '#8a5b36'); r(126, 86, 11, 10, '#3a3a3a'); r(127, 88, 9, 6, '#d8d2c0');
+      r(48, 38, 64, 20, outline); r(50, 40, 60, 16, '#fff6e0'); r(50, 40, 60, 2, '#fffdf3'); r(50, 54, 60, 2, '#d9b77a'); drawMotif('cup', 71, 42, 1);
+      r(56, 58, 3, 6, p.trim); r(101, 58, 3, 6, p.trim);
+      windowBox(30, 60, 20, 12, { curtain: '#f0b8b0' });
+      windowBox(70, 60, 20, 12, { curtain: '#f0b8b0' });
+      windowBox(110, 60, 20, 12, { curtain: '#f0b8b0' });
+      r(22, 76, 116, 3, p.wallDark);
+      awning(18, 78, 124, { stripe: p.accent, h: 12 });
+      windowBox(30, 94, 50, 16, { glass: '#cdeff0' });
+      r(44, 97, 22, 8, '#fff8ea'); r(43, 101, 26, 5, '#fff8ea'); r(64, 98, 4, 4, '#fff8ea'); r(46, 99, 18, 2, '#7a4a2e');
+      doorBox(98, 90, 28, 26, { fill: '#6f4631', glassTop: true, step: true });
+      windowBox(34, 88, 14, 12, { flower: 'pink' });
+      plant(24, 108, 0.85); plant(138, 108, 0.85);
+      r(130, 96, 3, 12, '#8a5b36'); r(126, 88, 11, 10, '#3a3a3a'); r(127, 90, 9, 6, '#d8d2c0');
       break;
     }
     case 'bank': {

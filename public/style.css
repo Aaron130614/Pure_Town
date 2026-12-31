@@ -1742,3 +1742,10 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 .aiPlaceRow>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .aiPlaceRow b{font-size:12px;color:var(--forest)}
 .aiPlaceRow p{margin:2px 0 0;font-size:11px;color:var(--ink-soft);line-height:1.45}
+
+
+/* v11: 无限草地 + 更大、更像公寓的自建建筑 */
+.mapViewport{background-color:#7cb25a!important;background-image:radial-gradient(circle at 20% 30%, rgba(105,157,74,.55) 0 2px, transparent 3px),radial-gradient(circle at 70% 60%, rgba(139,191,102,.5) 0 2px, transparent 3px),radial-gradient(circle at 45% 82%, rgba(255,255,255,.22) 0 1.5px, transparent 2px)!important;background-size:120px 90px,160px 110px,90px 70px!important}
+.dynBuilding{width:23%;max-width:560px;min-width:150px}
+.dynLabel{font-size:11px;padding:2px 8px}
+.plotMarker .plotLabel{font-size:11px;padding:2px 8px}

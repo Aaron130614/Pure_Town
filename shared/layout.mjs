@@ -27,14 +27,18 @@ export const LOCATION_BY_ID=Object.fromEntries(LOCATIONS.map(l=>[l.id,l]));
 
 // 可建设地块：开局时一部分已经建成公共设施，其余留给镇民自由扩建。
 export const PLOTS=[
-  {id:'plot-nw',name:'北坡空地',short:'北坡',x:144,y:340,hub:'home',desc:'公寓北侧的一块向阳坡地，适合盖一间安静的小屋。'},
-  {id:'plot-n',name:'北侧空地',short:'北侧',x:1520,y:224,hub:'rightTop',desc:'主街北面、能看到整条街的高地。'},
-  {id:'plot-ne',name:'东北空地',short:'东北',x:2180,y:164,hub:'gym',desc:'健身房东边的大片草地，采光很好。'},
-  {id:'plot-e',name:'东侧空地',short:'东侧',x:2250,y:620,hub:'store',desc:'叮当创业东侧的临街空地，来往的人很多。'},
-  {id:'plot-w',name:'西侧空地',short:'西侧',x:144,y:1040,hub:'leftBottom',desc:'街角创业和河畔公园之间的空地，很安静。'},
-  {id:'plot-w2',name:'西北空地',short:'西北',x:136,y:720,hub:'cafe',desc:'公寓与街角创业之间的小空地。'},
-  {id:'plot-sw',name:'南岸空地',short:'南岸',x:860,y:1300,hub:'leftBottom',desc:'公园东边、河岸旁的一块平地。'},
-  {id:'plot-se',name:'东南空地',short:'东南',x:2170,y:1280,hub:'dock',desc:'码头东侧的临河空地，傍晚风景很好。'}
+  {id:'plot-nw',name:'西郊空地',short:'西郊',x:-360,y:360,hub:'home',desc:'镇子西边的开阔草场，和纯纯公寓隔着一片草地。'},
+  {id:'plot-w',name:'西郊南地',short:'西郊南',x:-360,y:1000,hub:'cafe',desc:'镇子西侧的草地，适合盖一栋带院子的大房子。'},
+  {id:'plot-w2',name:'西南郊空地',short:'西南郊',x:-360,y:1580,hub:'leftBottom',desc:'西南草场，离河岸不远，安静宽敞。'},
+  {id:'plot-sw',name:'南郊西地',short:'南郊西',x:500,y:2100,hub:'leftBottom',desc:'镇子南边的草地，已经出了小镇主图。'},
+  {id:'plot-s2',name:'南郊东地',short:'南郊东',x:1200,y:2100,hub:'centerBottom',desc:'南郊的草地，视野开阔，适合盖大楼。'},
+  {id:'plot-se',name:'南郊空地',short:'南郊',x:1900,y:2100,hub:'dock',desc:'南郊靠东的一片草地。'},
+  {id:'plot-e',name:'东郊空地',short:'东郊',x:2700,y:380,hub:'store',desc:'镇子东边的草地，和叮当创业隔着一片草地。'},
+  {id:'plot-e2',name:'东郊南地',short:'东郊南',x:2700,y:980,hub:'rightBottom',desc:'东郊的草地，来往码头也方便。'},
+  {id:'plot-se2',name:'东南远地',short:'东南远',x:2700,y:1950,hub:'dock',desc:'东南角的草地，离小镇主图最远，地很宽。'},
+  {id:'plot-n',name:'北郊空地',short:'北郊',x:850,y:-330,hub:'leftTop',desc:'镇子北边的草地，已经出了小镇主图。'},
+  {id:'plot-n2',name:'北郊东地',short:'北郊东',x:1450,y:-330,hub:'centerTop',desc:'北郊东边的草地，采光很好。'},
+  {id:'plot-ne',name:'东北郊空地',short:'东北郊',x:2050,y:-330,hub:'gym',desc:'东北草场，适合盖一栋大房子。'}
 ];
 
 // 每个地点同时容纳的人数上限：满员后镇民不能再前往（已经在场的人不会被赶走；施工建造不受此限）。

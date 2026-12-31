@@ -372,7 +372,7 @@ function renderMap(){
   if(aiStage)aiStage.hidden=!aiTown;
   const tools=document.querySelector('.mapTools');if(tools)tools.hidden=!!aiTown;
   const title=$('mapTownTitle');if(title)title.textContent=aiTown?aiTown.name:'纯纯镇';
-  const hint=$('mapHint');if(hint)hint.textContent=aiTown?'星港镇地图（居民与公司信息在右侧「AI镇」栏查看）':'点击建筑进入平面图 · 点击户外居民查看档案 · 点击户外地点筛选';
+  const hint=$('mapHint');if(hint)hint.textContent=aiTown?'星港镇地图（居民与公司信息在右侧「AI镇」栏查看）':'可拖动地图到镇外草场（共 12 块地）· 点击建筑进入平面图 · 点击户外居民查看档案';
   renderMapSwitch();
   if(aiTown){renderAiMap(aiTown);return;}
   const empty=state.residents.filter(r=>loc(r.location)?.townId==='chun').length===0;
@@ -489,7 +489,7 @@ function mapForbiddenZones(m){
       const b=buildings.find(x=>x.plotId===l.id);
       if(b&&b.built!==false){
         // Dynamic buildings are drawn above the anchor (translate -50%,-100%).
-        const bw=MAP.width*0.13,bh=MAP.height*0.17;
+        const bw=MAP.width*0.23,bh=MAP.height*0.26;
         zones.push({x:l.x-bw/2-m.cx*0.35,y:l.y-bh-m.cy*0.2,w:bw+m.cx*0.7,h:bh+m.cy*0.2});
       }else{
         // Empty plot marker + label sit above the anchor.
@@ -530,14 +530,13 @@ function computeMapSlots(){
         if(used.has(i))continue;
         const [gx,gy]=fan[i];
         const x=anchor.x+gx*m.dx,y=anchor.y+gy*m.dy;
-        if(x<m.marginX||x>MAP.width-m.marginX||y<m.marginTop||y>MAP.height-m.marginBottom)continue;
         if(blocked(x,y))continue;
         picked={x,y};pickedIdx=i;break;
       }
       if(!picked){
         while(used.has(fallbackIndex))fallbackIndex=(fallbackIndex+1)%fan.length;
         const [gx,gy]=fan[fallbackIndex];
-        picked={x:Math.max(m.marginX,Math.min(MAP.width-m.marginX,anchor.x+gx*m.dx)),y:Math.max(m.marginTop,Math.min(MAP.height-m.marginBottom,anchor.y+gy*m.dy))};
+        picked={x:anchor.x+gx*m.dx,y:anchor.y+gy*m.dy};
         pickedIdx=fallbackIndex;
       }
       used.add(pickedIdx);
@@ -775,7 +774,6 @@ function bindMapView(){
   const box=$('mapViewport');if(!box)return;
   box.addEventListener('wheel',e=>{e.preventDefault();zoomMapAt(e.deltaY<0?1.18:1/1.18,e.clientX,e.clientY)},{passive:false});
   box.addEventListener('pointerdown',e=>{
-    if(mapZoom<=1)return;
     mapDragging={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,panX:mapPanX,panY:mapPanY};
     mapMoved=false;
     try{box.setPointerCapture(e.pointerId)}catch{}
@@ -815,7 +813,7 @@ function bindMapView(){
   };
   document.addEventListener('fullscreenchange',()=>{
     $('mapFull').innerHTML=uiIconSvg(document.fullscreenElement?'exitFullscreen':'fullscreen')+(document.fullscreenElement?' 退出全屏':' 全屏');
-    setTimeout(applyMapTransform,80);
+    setTimeout(()=>{resetMapView();applyMapTransform();if(state)computeMapSlots()},80);
   });
   window.addEventListener('resize',()=>{applyMapTransform();if(state)computeMapSlots()});
   applyMapTransform();
