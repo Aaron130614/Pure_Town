@@ -6,9 +6,6 @@ export function workplaceFor(identity=''){
   if(/书店|图书/.test(s))return {place:'bookstore',label:'纸页创业'};
   if(/健身|教练|运动/.test(s))return {place:'gym',label:'铁树创业'};
   if(/便利|店员|收银/.test(s))return {place:'store',label:'叮当创业'};
-  if(/医生|护士|诊所/.test(s))return {place:'clinic',label:'青禾诊所'};
-  if(/老师|教师|校长/.test(s))return {place:'school',label:'纯纯学堂'};
-  if(/公职|镇公所|公务员/.test(s))return {place:'townhall',label:'镇公所'};
   if(/音乐|吉他|歌手/.test(s))return {place:'dock',label:'星光码头'};
   if(/广场|志愿|义工|活动/.test(s))return {place:'plaza',label:'喷泉广场'};
   if(/码头|船|钓鱼/.test(s))return {place:'dock',label:'星光码头'};

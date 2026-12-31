@@ -12,9 +12,6 @@ export const STAFF_TITLES={
   gym:{manager:'铁树创业负责人',employee:'入驻成员'},
   shop:{manager:'叮当创业负责人',employee:'入驻成员'},
   store:{manager:'叮当创业负责人',employee:'入驻成员'},
-  clinic:{manager:'诊所院长',employee:'医护人员'},
-  school:{manager:'学堂校长',employee:'教师'},
-  townhall:{manager:'镇公所主任',employee:'职员'},
   outdoor:{manager:'公园园长',employee:'园丁'},
   park:{manager:'公园园长',employee:'园丁'},
   dock:{manager:'码头负责人',employee:'码头工'},
@@ -90,4 +87,18 @@ export function residentRoles(world,residentId){
     if((s.employeeIds||[]).includes(residentId))out.push({locationId:s.locationId,locationName:s.locationName,role:'employee',title:s.employeeTitle});
     return out;
   });
+}
+
+export function setStaffing(world,locationId,managerId,employeeIds=[]){
+  const loc=staffingLocations(world).find(l=>l.id===locationId);
+  if(!loc)throw new Error('这栋建筑不存在或尚未建成');
+  const adults=(world.residents||[]).filter(r=>!r.isChild);
+  const has=id=>adults.some(a=>a.id===id);
+  const manager=has(managerId)?managerId:null;
+  const employees=[...new Set((Array.isArray(employeeIds)?employeeIds:[]).filter(id=>has(id)&&id!==manager))];
+  if(!manager)throw new Error('请选择一位负责人');
+  const titles=titleFor(loc.kind);
+  world.staffing??={};
+  world.staffing[loc.id]={locationId:loc.id,kind:loc.kind,managerId:manager,managerTitle:titles.manager,employeeIds:employees,employeeTitle:titles.employee,updatedAt:Date.now()};
+  return staffingList(world).find(s=>s.locationId===loc.id);
 }

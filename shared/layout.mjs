@@ -61,9 +61,6 @@ export const BASE_BUILDING_HITBOXES={
 
 export const BUILDING_TYPES=[
   {id:'house',name:'住宅',short:'小屋',desc:'一栋属于自己的小屋，屋主可以住在这里。'},
-  {id:'clinic',name:'诊所',short:'诊所',desc:'给镇民看病、处理小伤口的社区诊所。'},
-  {id:'school',name:'学校',short:'学堂',desc:'孩子们读书、镇民们办讲座的地方。'},
-  {id:'townhall',name:'镇公所',short:'镇公所',desc:'镇民议事、办活动和处理公共事务的地方。'},
   {id:'library',name:'图书馆',short:'图书馆',desc:'收藏旧书、报纸和镇民手稿的公共图书馆。'},
   {id:'cafe',name:'创业空间',short:'创业',desc:'带有路演厅、开放工位、会议室和项目实验室的创业空间。'},
   {id:'store',name:'创客空间',short:'创客',desc:'带有展示厅、直播间、仓储间和会议室的创客空间。'},
@@ -72,12 +69,8 @@ export const BUILDING_TYPES=[
   {id:'garden',name:'花园',short:'花园',desc:'种花、种菜、晒太阳的社区花园。'}
 ];
 
-// 开局公共设施：基础地图上的 8 个地点之外，再补上诊所、学堂和镇公所。
-export const INITIAL_BUILDINGS=[
-  {id:'plot-n',plotId:'plot-n',kind:'school',name:'纯纯学堂',short:'学堂',built:true,ownerId:null},
-  {id:'plot-w2',plotId:'plot-w2',kind:'townhall',name:'镇公所',short:'镇公所',built:true,ownerId:null},
-  {id:'plot-e',plotId:'plot-e',kind:'clinic',name:'青禾诊所',short:'诊所',built:true,ownerId:null}
-];
+// 开局不再预置诊所、镇公所和学堂；原来的三个地块现在是可自由建设的空地。
+export const INITIAL_BUILDINGS=[];
 
 export const plotById=id=>PLOTS.find(p=>p.id===id)||null;
 export const buildingTypeById=id=>BUILDING_TYPES.find(t=>t.id===id)||null;

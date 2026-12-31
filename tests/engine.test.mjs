@@ -35,3 +35,26 @@ test('服务重启会释放中断的思考与对话状态',()=>{
   assert.ok(saved>=1);
   assert.ok(engine);
 });
+
+test('诊所、镇公所、学堂会被移除，原建筑里的居民迁回公寓',()=>{
+  const world={
+    clock:600,paused:true,serial:0,events:[],
+    buildings:[
+      {id:'plot-n',plotId:'plot-n',kind:'school',name:'纯纯学堂',built:true},
+      {id:'plot-w2',plotId:'plot-w2',kind:'townhall',name:'镇公所',built:true},
+      {id:'plot-e',plotId:'plot-e',kind:'clinic',name:'青禾诊所',built:true}
+    ],
+    residents:[
+      {id:'a',name:'甲',location:'plot-w2',job:'公职',homeId:'home',status:'idle',chatId:null,moving:null,plan:null,actionUntil:null,action:'在镇公所办事'},
+      {id:'b',name:'乙',location:'plot-nw',job:'画师',homeId:'home',status:'idle',chatId:null,moving:null,plan:null,actionUntil:null,action:'在空地写生'}
+    ],
+    conversations:[]
+  };
+  const store={world,db:{},saveWorld(){}};
+  const engine=new Engine({store,chat:async()=>{},resolve:()=>null});
+  assert.equal(world.buildings.length,0,'三种建筑应被移除');
+  assert.equal(world.residents[0].location,'home','原镇公所里的居民应迁回公寓');
+  assert.match(world.residents[0].action,/原来的建筑被拆除/);
+  assert.equal(world.residents[1].location,'plot-nw','其他空地不受影响');
+  assert.ok(engine);
+});

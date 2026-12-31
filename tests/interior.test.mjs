@@ -25,7 +25,7 @@ import { BUILDING_TYPES, INITIAL_BUILDINGS, LOCATIONS, PLOTS } from '../shared/l
 const BASE_IDS = ['home', 'cafe', 'bookstore', 'gym', 'store'];
 const DYNAMIC_KINDS = BUILDING_TYPES.map((type) => type.id);
 const TYPE_BY_ID = Object.fromEntries(BUILDING_TYPES.map((type) => [type.id, type]));
-const REQUIRED_DYNAMIC_KINDS = ['house', 'clinic', 'school', 'townhall', 'library', 'cafe', 'store', 'workshop', 'studio', 'garden'];
+const REQUIRED_DYNAMIC_KINDS = ['house', 'library', 'cafe', 'store', 'workshop', 'studio', 'garden'];
 
 function initialWorld() {
   return { buildings: INITIAL_BUILDINGS.map((building) => ({ ...building })), residents: [] };
@@ -226,18 +226,12 @@ test('所有动态建筑 kind：可进入、名字取自 world.buildings，未�
     assert.equal(interiorFor(construction, 'plot-n'), null, `${kind} 施工中不应返回室内`);
   }
 
-  // 开局自带的学校 / 镇公所 / 诊所可以直接进，并显示世界里的名字
+  // 开局不再预置学校 / 镇公所 / 诊所；原来的地块变成可建设的空地。
   const world = initialWorld();
-  for (const building of INITIAL_BUILDINGS) {
-    assert.equal(isIndoorLocation(world, building.plotId), true, `${building.name} 应该可以进入`);
-    const plan = interiorFor(world, building.plotId);
-    assert.ok(plan, `${building.name} 应该有室内`);
-    assert.equal(plan.name, building.name);
-    assert.equal(plan.kind, building.kind);
-    assertPlanShape(plan);
-  }
+  assert.equal(INITIAL_BUILDINGS.length, 0, '开局不应再预置公共建筑');
   for (const kind of ['school', 'clinic', 'townhall']) {
-    assert.ok(INITIAL_BUILDINGS.some((building) => building.kind === kind), `开局建筑缺少 ${kind}`);
+    assert.equal(INITIAL_BUILDINGS.some((building) => building.kind === kind), false, `开局不应再有 ${kind}`);
+    assert.equal(BUILDING_TYPES.some((type) => type.id === kind), false, `可建建筑里不应再有 ${kind}`);
   }
 });
 
@@ -249,9 +243,6 @@ test('每栋楼的房间与设施符合它的功能', () => {
     gym: ['工作台', '跑步机', '哑铃架', '电脑', '会议长桌', '投影幕', '展示墙'],
     store: ['展示墙', '录音麦', '电脑', '会议长桌', '投影幕', '咖啡机', '包装台'],
     house: ['沙发', '灶台', '洗手池', '浴缸', '双人床'],
-    clinic: ['诊床', '药柜', '输液架', '留观床', '办公桌'],
-    school: ['课桌', '黑板', '办公桌', '图书角', '画架', '钢琴'],
-    townhall: ['服务台', '公告栏', '议事长桌', '档案柜', '会议长桌'],
     library: ['借阅台', '文学书架', '自习桌', '典藏柜', '绘本架'],
     workshop: ['工作台', '工具墙', '木板架', '修理台', '成品架'],
     studio: ['画架', '展示墙', '钢琴', '录音麦', '写作桌'],
@@ -264,9 +255,6 @@ test('每栋楼的房间与设施符合它的功能', () => {
     gym: ['体验区', '产品工坊', '会议室', '休息区'],
     store: ['展示厅', '直播间', '仓储间', '开放工位', '会议室'],
     house: ['客厅', '厨房', '主卧', '浴室', '书房'],
-    clinic: ['诊室', '药房', '留观室', '康复区'],
-    school: ['教室', '办公室', '图书角', '音乐教室'],
-    townhall: ['办事大厅', '议事厅', '档案室', '会议室'],
     library: ['书架区', '自习区', '典藏室', '绘本角'],
     workshop: ['木工间', '材料间', '成品间', '工具库'],
     studio: ['画室', '展厅', '音乐角', '写作间', '休息角'],
@@ -347,7 +335,7 @@ test('isIndoorLocation 正确区分室内、户外、空地、未建成与不存
 });
 
 test('residentFloorIndex：稳定、合法，并把多位居民分散到不同楼层', () => {
-  assert.equal(ALL_PLANS.length, 15);
+  assert.equal(ALL_PLANS.length, 12);
   const residents = Array.from({ length: 60 }, (_, i) => ({ id: `resident-${i}`, name: `居民${i}` }));
   const oddResidents = [
     { id: 'kid-1', name: '小朋友', isChild: true },
@@ -382,8 +370,8 @@ test('residentFloorIndex：稳定、合法，并把多位居民分散到不同�
 });
 
 test('像素图标模块：覆盖全部房间/设施/建筑 emoji，输出纯内联像素图形', () => {
-  assert.ok(CONTENT_EMOJIS.size >= 120, `房间/设施唯一 emoji 应至少 120 个，实际 ${CONTENT_EMOJIS.size}`);
-  assert.equal(new Set(BUILDING_ICON_EMOJIS).size, 13, 'KIND_ICON 应覆盖 13 个唯一建筑 emoji');
+  assert.ok(CONTENT_EMOJIS.size >= 105, `房间/设施唯一 emoji 应至少 105 个，实际 ${CONTENT_EMOJIS.size}`);
+  assert.equal(new Set(BUILDING_ICON_EMOJIS).size, 10, 'KIND_ICON 应覆盖 10 个唯一建筑 emoji');
   const fallbackName = floorIconName('not-a-real-pixel-icon');
   assert.ok(fallbackName.length > 0, '未知 key 也应返回占位图标名');
 
@@ -411,7 +399,7 @@ test('像素图标模块：覆盖全部房间/设施/建筑 emoji，输出纯内
     assert.ok(!/@import|@font-face/i.test(svg), `${emoji} 不应引用字体或外部样式`);
   }
   assert.equal(ids.size, ALL_EMOJIS.size, '每个 emoji 都应映射到独立的像素图标');
-  assert.ok(ALL_EMOJIS.size >= 125, `房间/设施 + 建筑 emoji 并集应至少 125 个，实际 ${ALL_EMOJIS.size}`);
+  assert.ok(ALL_EMOJIS.size >= 110, `房间/设施 + 建筑 emoji 并集应至少 110 个，实际 ${ALL_EMOJIS.size}`);
 
   // 带 / 不带 FE0F 的同一个 emoji 应解析到同一个图标；英文 id 与中文名也可以查。
   assert.equal(floorIconName('☂'), floorIconName('☂️'));
@@ -589,7 +577,7 @@ test('interiorFloorSvg：设施是可点击/可聚焦的场景物件，带 data-
       for (const object of interiorFloorObjects(plan, floorIndex)) fxSeen.add(object.fx);
     });
   }
-  for (const fx of ['light', 'tv', 'water', 'fire', 'plant', 'music', 'clock', 'fridge', 'bed', 'seat', 'spin', 'steam', 'wind', 'screen']) {
+  for (const fx of ['light', 'tv', 'water', 'fire', 'plant', 'music', 'fridge', 'bed', 'seat', 'spin', 'steam', 'wind', 'screen']) {
     assert.ok(fxSeen.has(fx), `数据里缺少 fx=${fx} 的物件`);
   }
 });
@@ -644,13 +632,13 @@ test('物件艺术：独立 OBJECT_ART 大件重绘覆盖高频家具/设备，�
     coverageByBuilding.set(key, { total: buildingTotal, custom: buildingCustom });
   }
 
-  // 高频建筑（公寓/四个创业空间/诊所/学校/镇公所）绝大多数物件使用独立大件艺术。
-  for (const building of ['home', 'cafe', 'bookstore', 'gym', 'store', 'clinic', 'school', 'townhall']) {
+  // 高频建筑（公寓/四个创业空间）绝大多数物件使用独立大件艺术。
+  for (const building of ['home', 'cafe', 'bookstore', 'gym', 'store']) {
     const coverage = coverageByBuilding.get(building);
     assert.ok(coverage && coverage.total > 0, `缺少建筑 ${building} 的物件`);
     assert.ok(coverage.custom / coverage.total >= 0.85, `${building} 的独立物件艺术覆盖率不足：${coverage.custom}/${coverage.total}`);
   }
-  assert.ok(total > 500, `物件总数异常：${total}`);
+  assert.ok(total > 400, `物件总数异常：${total}`);
   assert.ok(customTotal / total >= 0.85, `独立物件艺术总覆盖率不足：${customTotal}/${total}`);
   assert.ok(customKeys.size >= 45, `独立物件艺术种类不足：${customKeys.size}`);
 
@@ -659,11 +647,11 @@ test('物件艺术：独立 OBJECT_ART 大件重绘覆盖高频家具/设备，�
     沙发: 'sofa', 电视: 'tv', 冰箱: 'fridge', 灶台: 'stove', 烤箱: 'oven', 书架: 'bookshelf',
     双人床: 'bed-double', 单人床: 'bed-single', 浴缸: 'bathtub', 淋浴间: 'shower', 马桶: 'toilet',
     洗衣机: 'washer', 衣柜: 'wardrobe', 餐桌: 'dining-table', 茶几: 'coffee-table', 小圆桌: 'round-table',
-    服务台: 'counter', 咖啡机: 'coffee-machine', 绿植: 'plant',
+    咖啡机: 'coffee-machine', 绿植: 'plant',
     花瓶: 'flower-vase', 穿衣镜: 'mirror', 鞋柜: 'shoe-rack', 换鞋凳: 'stool', 饮水机: 'water-dispenser',
-    药柜: 'medicine-cabinet', 输液架: 'iv-stand', 跑步机: 'treadmill', 哑铃架: 'weights', 钢琴: 'piano',
+    跑步机: 'treadmill', 哑铃架: 'weights', 钢琴: 'piano',
     吉他: 'guitar', 旧唱机: 'record-player', 遮阳伞: 'parasol', 取书梯: 'ladder', 小舞台: 'stage',
-    黑板: 'blackboard', 地球仪: 'globe', 麦克风: 'mic',
+    地球仪: 'globe', 麦克风: 'mic',
   };
   for (const [name, expected] of Object.entries(expectedArt)) {
     assert.ok(artByName.has(name), `数据里缺少常见物件「${name}」`);

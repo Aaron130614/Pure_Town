@@ -173,7 +173,7 @@ test('镇民自治、示例居民、岗位自动生成',async t=>{
   assert.equal(state.body.residents.find(r=>r.name==='小满').job,'咖啡师');
   assert.equal((await user('/api/residents/'+state.body.residents[0].id,{method:'PATCH',body:{name:'被篡改'}})).status,403);
   assert.equal(state.body.player,undefined);
-  assert.ok(state.body.world.buildings.some(b=>b.kind==='clinic'));
+  assert.equal(state.body.world.buildings.length,0,'开局不再预置诊所、镇公所和学堂');
   assert.ok(state.body.playerChats!==undefined);
   assert.equal(state.body.admin,undefined,'state 不再包含管理员后台数据');
   assert.equal(state.body.me.isAdmin,undefined);

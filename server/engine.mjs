@@ -136,6 +136,16 @@ export class Engine{
     this.world.playerChats??={};
     this.world.transactions??=[];
     this.world.companies??=[];
+    // v8.6: 删除诊所、镇公所和学堂：先移除对应建筑，并记录原地块，供后面的居民迁移使用。
+    const removedKinds=new Set(['clinic','school','townhall']);
+    const removedPlotIds=new Set();
+    const beforeBuildings=this.world.buildings.length;
+    this.world.buildings=this.world.buildings.filter(b=>{
+      if(!b||typeof b!=='object')return true;
+      if(removedKinds.has(b.kind)){removedPlotIds.add(b.plotId||b.id);return false;}
+      return true;
+    });
+    if(this.world.buildings.length!==beforeBuildings)changed=true;
     // v6: 删除玩家镇民。旧存档里的聊天记录保留为“用户”对话，用户关系保留。
     if(this.world.player){
       for(const chat of Object.values(this.world.playerChats||{})){
@@ -184,6 +194,28 @@ export class Engine{
         changed=true;
       }
       if(res.companyId===undefined){res.companyId=null;changed=true}
+    }
+    // 被拆除建筑里的居民、聊天和作息迁移到安全地点。
+    if(removedPlotIds.size){
+      for(const res of this.world.residents||[]){
+        if(res.location&&removedPlotIds.has(res.location)){
+          res.location='home';res.moving=null;res.status='idle';res.activity=null;res.action='原来的建筑被拆除了，先回公寓';res.plan=null;res.chatId=null;res.nextThinkAt=this.world.clock;changed=true;
+        }
+        if(res.moving&&removedPlotIds.has(res.moving.to)){res.moving=null;changed=true;}
+        if(res.homeId&&removedPlotIds.has(res.homeId)){res.homeId='home';res.homeName=`纯纯公寓 · ${res.name}的房间`;changed=true;}
+        if(Array.isArray(res.routine)&&res.routine.some(b=>b&&removedPlotIds.has(b.place))){res.routine=routineFor(res);changed=true;}
+      }
+      for(const conv of this.world.conversations||[]){
+        if(conv&&conv.ended==null&&removedPlotIds.has(conv.at)){
+          conv.ended=this.world.clock;conv.status='stopped';
+          for(const id of conv.members||[]){
+            const r=this.#resident(id);
+            if(r){r.chatId=null;r.status='idle';r.activity=null;r.action='原来的建筑被拆除了';r.plan=null;r.nextThinkAt=this.world.clock;}
+            this.busy.delete(id);
+          }
+          changed=true;
+        }
+      }
     }
     // 规范化公司数据；关掉的公司不应继续占着居民的 companyId。
     this.world.companies=Array.isArray(this.world.companies)?this.world.companies:[];
