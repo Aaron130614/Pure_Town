@@ -1767,3 +1767,24 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 .mapField{background-size:6.6667% 6.6667%!important}
 .mapFieldWoods{position:absolute;left:-66.6667%;top:-87.5%;width:233.3333%;height:250%;z-index:0;pointer-events:none;background:url('/assets/field-woods.svg') center/100% 100% no-repeat;image-rendering:pixelated}
 .mapViewport .mapStage > .nightOverlay{inset:auto;left:-400%;top:-400%;width:900%;height:900%}
+
+
+/* v15: 关系网络全屏时平铺整个页面，节点按窗口尺寸铺开 */
+#networkPane:fullscreen{padding:0!important;overflow:hidden!important;display:block!important;position:relative}
+#networkPane:fullscreen .paneHead{position:absolute;top:0;left:0;right:0;z-index:11;padding:10px 18px;background:linear-gradient(180deg,rgba(255,254,250,.96),rgba(255,254,250,.72) 70%,rgba(255,254,250,0));pointer-events:none}
+#networkPane:fullscreen .networkControls{position:absolute;top:48px;left:16px;z-index:12;margin:0;padding:4px 7px;background:rgba(255,253,247,.92);border:1px solid rgba(122,104,82,.2);border-radius:10px;box-shadow:0 4px 14px rgba(70,54,36,.12)}
+#networkPane:fullscreen .networkNote{display:none!important}
+#networkPane:fullscreen .networkGraph{position:absolute;inset:0;z-index:1;flex:none;display:block;padding:0;border:0;border-radius:0;overflow:hidden;background:radial-gradient(circle at 50% 45%,#fffdf8,#f3f7ee 65%,#e7f0e1)}
+#networkPane:fullscreen .networkZoomStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;min-width:0;transform-origin:center center!important}
+#networkPane:fullscreen .networkGraph svg{width:100%;height:100%;border:0;border-radius:0;background:transparent}
+#networkPane:fullscreen .netNode text{font-size:16px}
+#networkPane:fullscreen .netClusterLabel{font-size:17px}
+#networkPane:fullscreen .netTownTabs{position:absolute;top:98px;left:16px;z-index:8;margin:0;padding:4px 8px;background:rgba(255,253,247,.9);border:1px solid rgba(122,104,82,.16);border-radius:999px;box-shadow:0 3px 10px rgba(70,54,36,.1)}
+#networkPane:fullscreen .netFocusChips{position:absolute;top:98px;right:16px;left:auto;z-index:8;margin:0;max-width:32%;max-height:24%;overflow:auto;justify-content:flex-end;padding:4px 8px;background:rgba(255,253,247,.9);border:1px solid rgba(122,104,82,.16);border-radius:10px;box-shadow:0 3px 10px rgba(70,54,36,.1)}
+#networkPane:fullscreen .netLegend{position:absolute;left:16px;bottom:12px;z-index:8;margin:0;padding:6px 10px;max-width:calc(100% - 32px);background:rgba(255,253,247,.92);border:1px solid rgba(122,104,82,.16);border-radius:10px;box-shadow:0 3px 10px rgba(70,54,36,.1)}
+#networkPane:fullscreen .netIsolated{position:absolute;left:16px;bottom:64px;z-index:8;margin:0;padding:5px 9px;max-width:42%;background:rgba(255,253,247,.9);border:1px solid rgba(122,104,82,.16);border-radius:10px}
+#networkPane:fullscreen .netHint{position:absolute;right:16px;bottom:64px;z-index:8;margin:0;max-width:min(340px,34vw);padding:6px 10px;background:rgba(255,253,247,.9);border:1px solid rgba(122,104,82,.16);border-radius:10px;text-align:left}
+#networkPane:fullscreen .netDetail{position:absolute;right:16px;top:210px;z-index:9;width:min(360px,34vw);max-height:calc(100% - 300px);overflow:auto;padding:9px;background:rgba(255,253,247,.96);border:1px solid rgba(122,104,82,.2);border-radius:12px;box-shadow:0 8px 24px rgba(70,54,36,.18)}
+
+#networkPane:fullscreen .netFocusChips{max-height:20%}
+#networkPane:fullscreen .netDetail{top:auto!important;bottom:16px!important;right:16px!important;max-height:min(58vh,calc(100% - 190px))!important}

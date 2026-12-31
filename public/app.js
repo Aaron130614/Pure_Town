@@ -1156,16 +1156,34 @@ function renderNetwork(){
   const list=adults.filter(r=>networkTown==='all'||(r.townId||'chun')===networkTown);
   if(!list.length){box.innerHTML='<p class="emptyNote">这里的成年居民还没有形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
   if(networkFocusId&&!list.some(r=>r.id===networkFocusId))networkFocusId='';
-  const W=352,H=300;
+  // 全屏时画面铺满整个页面：按窗口尺寸重新铺开节点，而不是把一个 352×300 的小图放大。
+  const fs=!!document.fullscreenElement&&document.fullscreenElement.id==='networkPane';
+  const W=fs?Math.max(900,Math.round(window.innerWidth)):352;
+  const H=fs?Math.max(560,Math.round(window.innerHeight)):300;
+  const nodeR=fs?Math.max(24,Math.round(Math.min(W,H)*0.032)):19;
   const mainList=list.filter(r=>(r.townId||'chun')!=='xing');
   const starList=list.filter(r=>r.townId==='xing');
   const twoClusters=networkTown==='all'&&mainList.length>0&&starList.length>0;
   const pos=new Map();
-  if(twoClusters){
+  const put=(arr,cx,cy,rx,ry)=>{arr.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/arr.length;pos.set(r.id,{x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry})})};
+  let clusterLabels='';
+  if(fs){
+    const topPad=Math.max(120,Math.round(H*0.14)),botPad=Math.max(80,Math.round(H*0.09));
+    const usableH=H-topPad-botPad;
+    const cy=topPad+usableH*0.48;
+    if(twoClusters){
+      const mcx=W*0.31,scx=W*0.72,mrx=W*0.17,mry=usableH*0.36,srx=W*0.10,sry=usableH*0.26;
+      put(mainList,mcx,cy,mrx,mry);put(starList,scx,cy,srx,sry);
+      clusterLabels=`<text class="netClusterLabel" x="${mcx.toFixed(0)}" y="${(cy-mry-nodeR-16).toFixed(0)}" text-anchor="middle">纯纯镇</text><text class="netClusterLabel" x="${scx.toFixed(0)}" y="${(cy-sry-nodeR-16).toFixed(0)}" text-anchor="middle">星港镇</text>`;
+    }else{
+      const rx=W*0.31,ry=usableH*0.38;
+      list.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/list.length;const cx=W/2;pos.set(r.id,{x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry})});
+    }
+  }else if(twoClusters){
     // 两镇同图：左边一团纯纯镇，右边一团星港镇，跨镇关系从中间穿过。
-    const put=(arr,cx,cy,rx,ry)=>{arr.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/arr.length;pos.set(r.id,{x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry})})};
     put(mainList,86,168,80,66);
     put(starList,268,168,48,40);
+    clusterLabels='<text class="netClusterLabel" x="86" y="74" text-anchor="middle">纯纯镇</text><text class="netClusterLabel" x="268" y="74" text-anchor="middle">星港镇</text>';
   }else{
     const cx=W/2,cy=H/2,radius=Math.min(100,H/2-52);
     list.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/list.length;pos.set(r.id,{x:cx+Math.cos(a)*radius,y:cy+Math.sin(a)*radius})});
@@ -1191,7 +1209,7 @@ function renderNetwork(){
     const A=pos.get(e.a.id),B=pos.get(e.b.id);
     const dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy)||1;
     const ux=dx/len,uy=dy/len;
-    const r=19;
+    const r=nodeR;
     const sx=A.x+ux*r,sy=A.y+uy*r,ex=B.x-ux*r,ey=B.y-uy*r;
     const mutual=edgeSet.has(edgeKey(e.b.id,e.a.id));
     const mutualClose=e.close&&closeEdgeSet.has(edgeKey(e.b.id,e.a.id));
@@ -1210,13 +1228,12 @@ function renderNetwork(){
     const focus=r.id===networkFocusId;
     const dim=!!networkFocusId&&!focus&&!connected.has(r.id);
     return `<g class="netNode${focus?' focus':''}${dim?' dim':''}" data-net-focus="${esc(r.id)}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})" tabindex="0" role="button" aria-label="${esc(r.name)}：聚焦关系">
-      ${focus?'<circle class="netHalo" r="25"/>':''}
-      <circle r="19"/><text y="4">${esc(r.name.slice(0,3))}</text>
+      ${focus?'<circle class="netHalo" r="'+(nodeR+7)+'"/>':''}
+      <circle r="${nodeR}"/><text y="${Math.round(nodeR*0.22)}">${esc(r.name.slice(0,fs?6:3))}</text>
     </g>`;
   }).join('');
   const involved=new Set(edges.filter(e=>e.close).flatMap(e=>[e.a.id,e.b.id]));
   const isolated=list.filter(r=>!involved.has(r.id));
-  const clusterLabels=twoClusters?'<text class="netClusterLabel" x="86" y="86" text-anchor="middle">纯纯镇</text><text class="netClusterLabel" x="268" y="86" text-anchor="middle">星港镇</text>':'';
   const townTabs=`<div class="netTownTabs"><span class="netFocusLabel">城镇</span>${[{id:'all',name:'全部'},...townDefs].map(t=>`<button type="button" class="netChip${networkTown===t.id?' on':''}" data-net-town="${t.id}">${t.name}</button>`).join('')}</div>`;
   const chips=`<div class="netFocusChips"><span class="netFocusLabel">聚焦</span><button type="button" class="netChip${!networkFocusId?' on':''}" data-net-focus="">全部</button>${list.map(r=>`<button type="button" class="netChip${networkFocusId===r.id?' on':''}" data-net-focus="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`;
   const focus=list.find(r=>r.id===networkFocusId)||null;
@@ -1274,6 +1291,7 @@ function renderNetwork(){
   };
   if(!networkControlsBound){
     networkControlsBound=true;
+    document.addEventListener('fullscreenchange',()=>{if(state&&$('networkPane')&&!$('networkPane').hidden)renderNetwork()});
     const setZoom=v=>{networkZoom=Math.max(0.6,Math.min(3,Math.round(v*10)/10));renderNetwork()};
     $('netZoomOut')?.addEventListener('click',()=>setZoom(networkZoom-0.2));
     $('netZoomIn')?.addEventListener('click',()=>setZoom(networkZoom+0.2));
