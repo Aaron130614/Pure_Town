@@ -1756,3 +1756,8 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 .mapField{position:absolute;left:-400%;top:-400%;width:900%;height:900%;z-index:0;pointer-events:none;background-color:#7cb25a;background-image:url('/assets/field-grass.svg');background-size:4.4444% 4.4444%;background-repeat:repeat;image-rendering:pixelated}
 .mapViewport .mapStage{transition:transform .12s cubic-bezier(.2,.7,.2,1)}
 .mapViewport.dragging .mapStage{transition:none!important}
+
+
+/* v13: 关系网络加入星港镇 */
+.netTownTabs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}
+.netClusterLabel{font:800 11px/1 "Noto Sans SC",system-ui,sans-serif;fill:#5c6b62;letter-spacing:1px;pointer-events:none}

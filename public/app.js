@@ -17,7 +17,7 @@ let authMode='login',activeTab='feed',selectedId='',locationFilter='',residentSe
 let economySig='';
 let econFoldInit=false;
 let activeMapTown='chun',activeAiTownId=AI_TOWN.id;
-let networkZoom=1,networkControlsBound=false;
+let networkZoom=1,networkControlsBound=false,networkTown='all';
 let editorId='',editorAppearance=normalizeAppearance({});
 let feedFilter='all',talkFilter='all',networkFocusId='';
 let aiDraftBusy=false,aiDraftSeq=0,editorDraft=null;
@@ -1150,15 +1150,26 @@ const relationLineType=label=>{
 function renderNetwork(){
   const box=$('networkGraph');
   if(!box||!state)return;
-  const list=state.residents.filter(r=>!r.isChild&&!r.aiManaged);
-  if(!list.length){box.innerHTML='<p class="emptyNote">纯纯镇还没有成年居民，暂时无法形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
+  if(!['all','chun','xing'].includes(networkTown))networkTown='all';
+  const townDefs=[{id:'chun',name:'纯纯镇'},{id:'xing',name:'星港镇'}];
+  const adults=state.residents.filter(r=>!r.isChild);
+  const list=adults.filter(r=>networkTown==='all'||(r.townId||'chun')===networkTown);
+  if(!list.length){box.innerHTML='<p class="emptyNote">这里的成年居民还没有形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
   if(networkFocusId&&!list.some(r=>r.id===networkFocusId))networkFocusId='';
   const W=352,H=300;
-  const cx=W/2,cy=H/2,radius=Math.min(100,H/2-52);
-  const pos=new Map(list.map((r,i)=>{
-    const a=-Math.PI/2+(Math.PI*2*i)/list.length;
-    return [r.id,{x:cx+Math.cos(a)*radius,y:cy+Math.sin(a)*radius}];
-  }));
+  const mainList=list.filter(r=>(r.townId||'chun')!=='xing');
+  const starList=list.filter(r=>r.townId==='xing');
+  const twoClusters=networkTown==='all'&&mainList.length>0&&starList.length>0;
+  const pos=new Map();
+  if(twoClusters){
+    // 两镇同图：左边一团纯纯镇，右边一团星港镇，跨镇关系从中间穿过。
+    const put=(arr,cx,cy,rx,ry)=>{arr.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/arr.length;pos.set(r.id,{x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry})})};
+    put(mainList,86,168,80,66);
+    put(starList,268,168,48,40);
+  }else{
+    const cx=W/2,cy=H/2,radius=Math.min(100,H/2-52);
+    list.forEach((r,i)=>{const a=-Math.PI/2+(Math.PI*2*i)/list.length;pos.set(r.id,{x:cx+Math.cos(a)*radius,y:cy+Math.sin(a)*radius})});
+  }
   const isClose=rel=>!!rel&&(['朋友','好朋友','心动','恋人','配偶','家人'].includes(rel.label)||(rel.affinity||0)>=20);
   const edges=[];
   for(const a of list){
@@ -1205,6 +1216,8 @@ function renderNetwork(){
   }).join('');
   const involved=new Set(edges.filter(e=>e.close).flatMap(e=>[e.a.id,e.b.id]));
   const isolated=list.filter(r=>!involved.has(r.id));
+  const clusterLabels=twoClusters?'<text class="netClusterLabel" x="86" y="86" text-anchor="middle">纯纯镇</text><text class="netClusterLabel" x="268" y="86" text-anchor="middle">星港镇</text>':'';
+  const townTabs=`<div class="netTownTabs"><span class="netFocusLabel">城镇</span>${[{id:'all',name:'全部'},...townDefs].map(t=>`<button type="button" class="netChip${networkTown===t.id?' on':''}" data-net-town="${t.id}">${t.name}</button>`).join('')}</div>`;
   const chips=`<div class="netFocusChips"><span class="netFocusLabel">聚焦</span><button type="button" class="netChip${!networkFocusId?' on':''}" data-net-focus="">全部</button>${list.map(r=>`<button type="button" class="netChip${networkFocusId===r.id?' on':''}" data-net-focus="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`;
   const focus=list.find(r=>r.id===networkFocusId)||null;
   let detail='';
@@ -1231,11 +1244,11 @@ function renderNetwork(){
   }else{
     detail='<p class="netHint">点击上方居民或图中的节点，聚焦 TA 的有向关系；点击「查看档案」可打开居民档案。</p>';
   }
-  box.innerHTML=`${chips}
+  box.innerHTML=`${townTabs}${chips}
     <div class="networkZoomStage" style="transform:scale(${networkZoom})">
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="居民关系网络">
         <defs>${markers}</defs>
-        ${svgEdges}${nodes}
+        ${clusterLabels}${svgEdges}${nodes}
       </svg>
     </div>
     <div class="netLegend">
@@ -1245,6 +1258,8 @@ function renderNetwork(){
     <div class="netIsolated"><span class="netIsolatedLabel">孤立者</span>${isolated.length?isolated.map(r=>`<button type="button" class="netPersonChip${networkFocusId===r.id?' on':''}" data-net-focus="${esc(r.id)}">${esc(r.name)}</button>`).join(''):'<span class="soft">暂无孤立者</span>'}</div>
     ${detail}`;
   box.onclick=e=>{
+    const townBtn=e.target.closest('[data-net-town]');
+    if(townBtn){networkTown=townBtn.dataset.netTown||'all';networkFocusId='';renderNetwork();return}
     const focusBtn=e.target.closest('[data-net-focus]');
     if(focusBtn){networkFocusId=focusBtn.dataset.netFocus||'';renderNetwork();return}
     const profile=e.target.closest('[data-net-profile]');
