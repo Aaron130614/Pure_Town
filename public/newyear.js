@@ -17,6 +17,8 @@ let started = false;
 
 export function initNewYear() {
   if (started) return;
+  const preview = new URLSearchParams(location.search).get('holiday');
+  if (preview && preview !== 'newyear') return;
   const info = newYearInfo();
   if (!info) return;
   started = true;

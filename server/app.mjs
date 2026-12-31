@@ -10,11 +10,12 @@ import {hashPassword,verifyPassword,validateDisplayName,validatePassword,validat
 import {allLocations} from '../shared/layout.mjs';
 import {characterDraftMessages,assistantMessages} from './prompts.mjs';
 import {economyStats,stockPrice,stockMarketView} from '../shared/economy.mjs';
+import {getHoliday} from '../shared/holidays.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='10.6.0';
+export const APP_VERSION='11.0.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -188,7 +189,7 @@ function stateView(store,engine,user){
       hasApi:hasAnyApi(store.db)
     },
     world:{
-      clock:world.clock,paused:world.paused,speed:world.speed,capacity:48,
+      clock:world.clock,paused:world.paused,speed:world.speed,realtime:!!engine.realTime,holiday:getHoliday(),capacity:48,
       locations:allLocations(world),
       buildings:world.buildings||[],
       families:world.families||[],
@@ -210,9 +211,9 @@ function stateView(store,engine,user){
   };
 }
 
-export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETOWN_AI_CONCURRENCY)||2,chat,resolve,autostart=true,aiTown=false}={}){
+export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETOWN_AI_CONCURRENCY)||2,chat,resolve,autostart=true,aiTown=false,realTime=false}={}){
   const store=new Store(dataDir||env.PURETOWN_DATA||'./data',env);
-  const engine=new Engine({store,concurrency,chat,resolve,aiTown});
+  const engine=new Engine({store,concurrency,chat,resolve,aiTown,realTime});
   if(Number.isInteger(store.db.settings.aiConcurrency))engine.setConcurrency(store.db.settings.aiConcurrency);
   if(autostart)engine.start();
   const attempts=new Map();
@@ -263,12 +264,12 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
   function sendStatic(req,res,pathname){
     let file=null;
     if(pathname==='/'||pathname==='/index.html')file=join(ROOT,'public','index.html');
-    else if(['/app.js','/style.css','/avatar.js','/buildings.js','/interior.js','/ui-icons.js','/newyear.js'].includes(pathname))file=join(ROOT,'public',pathname.slice(1));
+    else if(['/app.js','/style.css','/avatar.js','/buildings.js','/interior.js','/ui-icons.js','/newyear.js','/holiday.js'].includes(pathname))file=join(ROOT,'public',pathname.slice(1));
     else if(pathname.startsWith('/assets/')){
       const name=pathname.slice('/assets/'.length);
       if(!/^[A-Za-z0-9._-]+$/.test(name))return false;
       file=join(ROOT,'public','assets',name);
-    }else if(['/shared/layout.mjs','/shared/appearance.mjs','/shared/life.mjs','/shared/interiors.mjs','/shared/towns.mjs','/shared/pixel-floor-icons.mjs'].includes(pathname)){
+    }else if(['/shared/layout.mjs','/shared/appearance.mjs','/shared/life.mjs','/shared/interiors.mjs','/shared/towns.mjs','/shared/pixel-floor-icons.mjs','/shared/clock.mjs','/shared/holidays.mjs'].includes(pathname)){
       file=join(ROOT,'shared',pathname.slice('/shared/'.length));
     }else return false;
     file=resolvePath(file);

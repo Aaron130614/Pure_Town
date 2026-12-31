@@ -9,6 +9,8 @@ import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeF
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 import {AI_TOWN,AI_TOWN_PROFILES,AI_TOWN_KEYS,aiTownLocations,aiTownDefaultPlaces} from '../shared/towns.mjs';
+import {realClockMinutes} from '../shared/clock.mjs';
+import {getHoliday} from '../shared/holidays.mjs';
 
 const SIM_MINUTES_PER_SECOND=2;
 const MAX_TOTAL_RESIDENTS=48;
@@ -113,11 +115,12 @@ export function normalizeActivity(raw,action=''){
 }
 
 export class Engine{
-  constructor({store,concurrency=2,chat=chatJson,resolve=resolveApi,onChange=()=>{},aiTown=false}){
+  constructor({store,concurrency=2,chat=chatJson,resolve=resolveApi,onChange=()=>{},aiTown=false,realTime=false}){
     this.store=store;
     this.world=store.world;
     this.db=store.db;
     this.aiTownEnabled=!!aiTown;
+    this.realTime=!!realTime;
     this.chat=chat;
     this.resolve=resolve;
     this.limiter=new Limiter(concurrency);
@@ -126,6 +129,7 @@ export class Engine{
     this.last=Date.now();
     this.onChange=onChange;
     this.lastError=null;
+    if(this.realTime)this.world.clock=realClockMinutes();
     this.#ensureLife();
     this.#recoverInterrupted();
     // 重启后的旧错误不再挂在上方；让居民先重新尝试，新的失败会重新出现。
@@ -269,7 +273,7 @@ export class Engine{
     if(this.#ensureCompanyCustomers())changed=true;
     if(this.#seedShareholders())changed=true;
     if(this.#rebalanceCapacity())changed=true;
-    if(this.#ensureNewYearGreeting())changed=true;
+    if(this.#ensureHolidayGreeting())changed=true;
     this.world.stockPool=Number(this.world.stockPool)||0;
     for(const res of this.world.residents||[])if(!Array.isArray(res.stocks))res.stocks=[];
     ensureStaffing(this.world);
@@ -435,20 +439,18 @@ export class Engine{
     this.#addMemory(res,`我在${town.name}醒来。这里没有玩家主人，我的人生由我自己决定。`,'life',5);
     return res;
   }
-  #ensureNewYearGreeting(){
-    const now=new Date();
-    const m=now.getMonth()+1,d=now.getDate();
-    const active=(m===12&&d>=28)||(m===1&&d<=5);
-    if(!active)return false;
-    const year=m===12?now.getFullYear()+1:now.getFullYear();
-    if(this.world.newYearGreeted===year)return false;
+  #ensureHolidayGreeting(){
+    const holiday=getHoliday(new Date());
+    if(!holiday)return false;
+    this.world.holidayGreeted??={};
+    if(this.world.holidayGreeted[holiday.key])return false;
     if((this.world.residents||[]).length<10)return false;
-    this.world.newYearGreeted=year;
-    this.#recordEvent('system',`新年到了（${year}）！纯纯镇挂起了红灯笼，广场和码头放起跨年焰火。`);
+    this.world.holidayGreeted[holiday.key]=Date.now();
+    this.#recordEvent('system',holiday.greeting);
     for(const r of this.world.residents||[]){
       if(r.isChild)continue;
       r.enthusiasm=clamp((Number(r.enthusiasm)||68)+2,0,100);
-      this.#addMemory(r,`新的一年（${year}）到了，镇上张灯结彩，大家在广场看焰火。`,'life',2);
+      this.#addMemory(r,holiday.memory,'life',2);
     }
     return true;
   }
@@ -1083,6 +1085,7 @@ export class Engine{
     this.world.paused=!!paused;
     if(!paused){
       this.last=Date.now();
+      if(this.realTime&&this.world.speed===1&&this.world.clock<realClockMinutes()-1)this.world.clock=realClockMinutes();
       // Residents that finished waiting while paused should get a chance to think.
       for(const res of this.world.residents)if(res.status==='idle'&&res.nextThinkAt<this.world.clock)res.nextThinkAt=this.world.clock;
     }
@@ -1090,8 +1093,23 @@ export class Engine{
   }
   setSpeed(speed){
     const value=Number(speed);
-    if(![1,2,4].includes(value))throw new Error('速度只能是 1、2 或 4 倍');
+    const allowed=this.realTime?[1,60,120]:[1,2,4];
+    if(!allowed.includes(value))throw new Error(this.realTime?'速度只能是 1×（现实同步）、60× 或 120× 快进':'速度只能是 1、2 或 4 倍');
     this.world.speed=value;
+    if(this.realTime){
+      if(value===1){
+        const target=realClockMinutes();
+        const prev=this.world.clock;
+        this.world.clock=target;
+        if(prev-target>2){
+          for(const res of this.world.residents||[]){
+            if(Number.isFinite(res.nextThinkAt)&&res.nextThinkAt>target)res.nextThinkAt=target+Math.random()*3;
+            if(res.status==='acting'&&Number.isFinite(res.actionUntil)&&res.actionUntil>target+15)res.actionUntil=target+5+Math.random()*10;
+          }
+        }
+      }
+      this.last=Date.now();
+    }
     this.#touch();
   }
   setConcurrency(value){
@@ -1128,9 +1146,20 @@ export class Engine{
     const now=Date.now();
     const dt=Math.min(5,Math.max(0,(now-this.last)/1000));
     this.last=now;
-    if(this.world.paused)return;
-    const simMinutes=dt*SIM_MINUTES_PER_SECOND*this.world.speed;
-    this.world.clock+=simMinutes;
+    let simMinutes;
+    if(this.realTime&&this.world.speed===1){
+      const target=realClockMinutes(now);
+      simMinutes=Math.max(0,target-this.world.clock);
+      this.world.clock=target;
+      if(this.world.paused)return;
+    }else{
+      if(this.world.paused)return;
+      const perSecond=this.realTime?this.world.speed/60:SIM_MINUTES_PER_SECOND*this.world.speed;
+      simMinutes=dt*perSecond;
+      this.world.clock+=simMinutes;
+    }
+    // 服务器跨午夜运行时也要触发新节日的系统事件和居民记忆。
+    if(this.#ensureHolidayGreeting())this.#touch();
     this.#updateNeeds(simMinutes);
     for(const res of [...this.world.residents])this.#progress(res);
     this.#returnAiResidentsHome();

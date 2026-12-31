@@ -7,6 +7,8 @@ import {interiorFloorSvg,interiorFloorSpots,interiorFloorObjects,FLOOR_WIDTH,FLO
 import {uiIconSvg,uiIconName,hydrateUiIcons} from '/ui-icons.js';
 import {AI_TOWN} from '/shared/towns.mjs';
 import {initNewYear} from '/newyear.js';
+import {initHolidays} from '/holiday.js';
+import {realClockMinutes} from '/shared/clock.mjs';
 
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -68,7 +70,9 @@ const clockDay=clock=>'D'+timeParts(clock).day;
 const liveClock=()=>{
   if(!state)return 480;
   const w=state.world;
+  if(w.realtime&&w.speed===1)return realClockMinutes();
   if(w.paused)return w.clock;
+  if(w.realtime)return w.clock+Math.max(0,performance.now()-stateAt)/1000*(w.speed/60);
   return w.clock+Math.max(0,performance.now()-stateAt)/1000*2*w.speed;
 };
 const loc=id=>state?.world?.locations?.find(l=>l.id===id)||LOCATIONS.find(l=>l.id===id);
@@ -290,6 +294,7 @@ function enterApp(next){
   $('app').hidden=false;
   document.body.classList.remove('booting');
   initNewYear();
+  initHolidays();
   selectedId='';locationFilter='';residentSearch='';activeTab='feed';feedFilter='all';talkFilter='all';networkFocusId='';chatResidentId='';chatSending=false;chatDraft='';chatSig='';buildingSig='';interiorObjectState=new Map();interiorUseNote='';interiorView={id:'',floor:0};
   resetAssistant();
   renderHeader();renderBanner();renderMap();setActiveTab('feed');resetMapView();
@@ -333,8 +338,9 @@ function renderHeader(){
   $('apiBtn').classList.toggle('active',!!me.effectiveApi?.configured);
   $('apiBtn').title=me.effectiveApi?.configured?('当前使用：'+me.effectiveApi.model):'尚未配置模型 API';
   $('accountBtn').textContent=me.displayName||me.username;
-  $('townBadge').textContent=`${state.residents.length} 位居民`;
-  $('townSub').textContent=state.world.paused?'小镇暂停中，居民们停在原地。':!me.hasApi?'还没有接入模型，居民无法思考。':'居民们正在按自己的想法生活。';
+  const rt=!!state.world.realtime;
+  $('townBadge').textContent=`${state.residents.length} 位居民${rt?' · 现实同步':''}`;
+  $('townSub').textContent=state.world.paused?(rt?'小镇暂停中，居民们停在原地；时钟仍与现实同步。':'小镇暂停中，居民们停在原地。'):!me.hasApi?'还没有接入模型，居民无法思考。':'居民们正在按自己的想法生活。';
 }
 function renderBanner(){
   const banner=$('runBanner');
@@ -735,7 +741,8 @@ function paintClock(){
   $('timeLabel').textContent=pad(t.hour)+':'+pad(t.minute);
   $('liveChip').classList.toggle('paused',paused||serverDown);
   $('liveChip').classList.toggle('running',!paused&&!serverDown);
-  $('liveText').textContent=serverDown?'连接中断':paused?'已暂停':'运行中';
+  const rt=!!state.world.realtime;
+  $('liveText').textContent=serverDown?'连接中断':paused?(rt?'已暂停 · 时钟同步':'已暂停'):(rt?'运行中 · 现实同步':'运行中');
   const hour=(clock%1440)/60;
   let dark=0;
   if(hour<5||hour>=21)dark=.52;else if(hour<7)dark=.32;else if(hour<9)dark=.15;else if(hour>=19)dark=.28;else if(hour>=17)dark=.1;

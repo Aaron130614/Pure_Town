@@ -1793,3 +1793,46 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 /* v16: 地图边缘羽化 + 南侧河道延伸成圆润湖湾，消除矩形边界和河水截断感 */
 #mapStage > .mapImage{-webkit-mask-image:url('/assets/map-mask.png');mask-image:url('/assets/map-mask.png');-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 .mapWaterExt{position:absolute;left:0;top:100%;width:100%;height:auto;z-index:0;pointer-events:none;image-rendering:pixelated;user-select:none}
+
+
+/* v17: 节日彩蛋（春节/情人节/清明/端午/七夕/中秋/国庆/万圣/圣诞等） */
+.hdChip{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--hd-edge,#f3cf7a);border-radius:999px;background:linear-gradient(180deg,var(--hd-bg1,#b8332c),var(--hd-bg2,#7e1e1b));color:var(--hd-ink,#fff3d6);font-size:11px;font-weight:800;padding:2px 9px;line-height:1.5;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.18);white-space:nowrap;animation:hdFloat 3.6s ease-in-out infinite}
+.hdChip:hover{filter:brightness(1.08)}
+.hdChip .hdEmoji{font-size:13px}
+.hdBanner{position:fixed;left:50%;top:94px;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:999px;border:2px solid var(--hd-edge,#f3cf7a);background:linear-gradient(180deg,var(--hd-bg1,#b8332c),var(--hd-bg2,#7e1e1b));color:var(--hd-ink,#fff3d6);font-weight:800;box-shadow:0 6px 0 rgba(0,0,0,.2),0 0 26px color-mix(in srgb,var(--hd-edge,#f3cf7a) 45%,transparent);animation:hdFloat 3.6s ease-in-out infinite;pointer-events:auto}
+.hdBanner .hdEmoji{font-size:19px;line-height:1}
+.hdBanner b{font-size:14px;letter-spacing:1px;color:var(--hd-ink,#fff8e0);white-space:nowrap}
+.hdSub{font-size:11px;font-weight:600;opacity:.9;white-space:nowrap}
+.hdClose{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.16);color:var(--hd-ink,#ffe7ad);font-size:14px;line-height:1;cursor:pointer;flex:0 0 auto;padding:0}
+.hdClose:hover{background:rgba(0,0,0,.32)}
+.hdDecor{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+.hdCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:7;pointer-events:none}
+.hdHidden .hdBanner,.hdHidden .hdDecor,.hdHidden .hdCanvas{display:none!important}
+.hdMoon{position:absolute;right:6%;top:8%;width:118px;height:118px;border-radius:50%;background:radial-gradient(circle at 36% 32%,#fffbe8,#ffe9a8 58%,#e7c27a 100%);box-shadow:0 0 42px rgba(255,230,160,.85),0 0 100px rgba(255,220,140,.38);opacity:.96}
+.hdMoon::after{content:"";position:absolute;left:26%;top:48%;width:22px;height:16px;border-radius:50%;background:rgba(196,160,82,.28);box-shadow:34px -22px 0 2px rgba(196,160,82,.22),42px 22px 0 -2px rgba(196,160,82,.18)}
+.hdRabbit{position:absolute;right:13%;top:calc(8% + 92px);font-size:34px;filter:drop-shadow(0 3px 2px rgba(20,20,30,.35));transform:rotate(-8deg)}
+.hdPumpkin{position:absolute;bottom:9%;width:64px;height:46px;border-radius:46% 46% 42% 42%;background:radial-gradient(circle at 34% 28%,#ffb347,#e0701d 62%,#a84a12);box-shadow:inset -7px -4px 0 rgba(90,30,0,.28),0 0 24px rgba(255,140,40,.45)}
+.hdPumpkin::before{content:"";position:absolute;left:50%;top:-9px;width:8px;height:12px;background:#4e7a3f;border-radius:3px 3px 0 0;transform:translateX(-50%) rotate(8deg)}
+.hdPumpkin::after{content:"";position:absolute;left:19px;top:18px;width:7px;height:7px;background:#4a2108;box-shadow:19px 0 0 #4a2108;border-radius:2px}
+.hdPumpkin.p1{left:7%}
+.hdPumpkin.p2{right:12%;bottom:18%;zoom:.8}
+.hdPumpkin.p3{right:25%;bottom:7%;zoom:.58}
+.hdTree{position:absolute;right:5%;bottom:5%;width:118px;height:160px;filter:drop-shadow(0 5px 4px rgba(10,20,15,.35))}
+.hdTree i{position:absolute;left:50%;transform:translateX(-50%);display:block}
+.hdTree .t1{top:30px;width:82px;height:56px;background:#3f9557;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.hdTree .t2{top:56px;width:102px;height:62px;background:#2f7a4a;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.hdTree .t3{top:84px;width:120px;height:66px;background:#265f3d;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.hdTree .tt{top:136px;width:16px;height:26px;background:#6e4a2e;border-radius:0 0 4px 4px}
+.hdTree .ts{top:4px;width:22px;height:22px;background:#ffd166;clip-path:polygon(50% 0,62% 38%,100% 38%,70% 60%,82% 100%,50% 76%,18% 100%,30% 60%,0 38%,38% 38%);filter:drop-shadow(0 0 6px rgba(255,220,120,.9))}
+.hdTree::after{content:"";position:absolute;left:50%;top:24px;width:80px;height:78px;transform:translateX(-50%);background:radial-gradient(circle,#ffe08a 0 2.5px,transparent 3px) 0 0/20px 18px,radial-gradient(circle,#ff8a6a 0 2.5px,transparent 3px) 10px 9px/20px 18px;opacity:.9}
+.hdFlags{position:absolute;left:0;right:0;top:2px;height:22px;opacity:.92;background:radial-gradient(circle at 50% 100%,#d43a32 0 9px,transparent 10px) 0 0/34px 22px repeat-x,radial-gradient(circle at 50% 100%,#f2c14e 0 7px,transparent 8px) 17px 0/34px 22px repeat-x}
+.hdBalloon{position:absolute;bottom:12%;width:34px;height:44px;border-radius:50% 50% 46% 46%;opacity:.92;animation:hdBalloon 6s ease-in-out infinite}
+.hdBalloon::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:42px;background:rgba(255,255,255,.75);transform:translateX(-50%)}
+.hdBalloon.b1{left:6%;background:radial-gradient(circle at 34% 28%,#ffd6e0,#e0567a 62%,#a62f50);animation-delay:-1.2s}
+.hdBalloon.b2{left:14%;top:18%;bottom:auto;background:radial-gradient(circle at 34% 28%,#fff2b0,#f2b93f 62%,#b97e1c);animation-delay:-3.4s}
+.hdBalloon.b3{right:8%;background:radial-gradient(circle at 34% 28%,#c9ecff,#5da8e0 62%,#2d6ea6);animation-delay:-2.3s}
+.hdBalloon.b4{right:18%;top:22%;bottom:auto;zoom:.82;background:radial-gradient(circle at 34% 28%,#d8f5df,#5fbf8a 62%,#2e7a55);animation-delay:-4.6s}
+.hdBalloon.b5{left:40%;top:9%;bottom:auto;zoom:.68;background:radial-gradient(circle at 34% 28%,#e6dcff,#9b7ee0 62%,#5c43a6);animation-delay:-.6s}
+@keyframes hdFloat{0%,100%{margin-top:0}50%{margin-top:-4px}}
+@keyframes hdBalloon{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-14px) rotate(2deg)}}
+@media (max-width:760px){.hdBanner{top:76px;gap:6px;padding:6px 10px;flex-wrap:wrap;justify-content:center;border-radius:16px}.hdSub{display:none}.hdBanner b{font-size:12px}.hdChip{padding:2px 7px;font-size:10px}.hdMoon{width:76px;height:76px;right:4%;top:6%}.hdRabbit{font-size:24px;top:calc(6% + 56px)}.hdBalloon.b2,.hdBalloon.b4,.hdBalloon.b5{display:none}}

@@ -1,6 +1,7 @@
 ﻿import {allLocations,BUILDING_TYPES,freePlots,locationCapacity} from '../shared/layout.mjs';
 import {CURRENCY,COMPANY_REFERENCE_GUIDE,MAX_COMPANY_BRANCHES,COMPANY_SHARE,COMPANY_PROMOTION,TRANSACTION_LABELS} from '../shared/economy.mjs';
 import {AI_TOWN} from '../shared/towns.mjs';
+import {getHoliday} from '../shared/holidays.mjs';
 
 export const ACTIVITIES=['sleep','eat','social','read','exercise','relax','work','cook','shop','wander','create','music','shower','romance','family','build'];
 export const RELATION_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
@@ -15,13 +16,12 @@ export function clockTime(clock){
   const minute=Math.floor(clock%1440);
   return pad(Math.floor(minute/60))+':'+pad(minute%60);
 }
-export function newYearNote(now=new Date()){
-  const m=now.getMonth()+1,d=now.getDate();
-  const active=(m===12&&d>=28)||(m===1&&d<=5);
-  if(!active)return '';
-  const year=m===12?now.getFullYear()+1:now.getFullYear();
-  return `【跨年/新年】现在是 ${year} 年新年期间：镇上挂起了红灯笼，广场和码头会有跨年焰火；今晚可以约人一起跨年、互道新年快乐、写下新年愿望或新年目标，说话做事都可以喜庆一点。`;
+export function holidayNote(now=new Date()){
+  const h=getHoliday(now);
+  if(!h)return '';
+  return `【${h.name}】${h.note}`;
 }
+export function newYearNote(now=new Date()){return holidayNote(now);}
 export function placeName(world,id){
   return allLocations(world).find(l=>l.id===id)?.name||'镇上';
 }
@@ -137,7 +137,7 @@ export function decisionMessages(world,resident){
     '你心里还有别的念头：想加入/入股别人的公司当股东、买公司的股票证券，或者攒钱盖一栋自己的房子。手头有闲钱时，优先看看有没有值得投的公司：入股用 company 里的 {"action":"buyShares","target":"公司名","amount":金额}，买股票用 stock 里的 {"action":"buy","target":"公司名","shares":股数}；看到镇上有空地，就选一块去建自己的房子（build 里写 type、name、style）。',
     resident.investor?'【投资者】你是镇上的投资者：你的乐趣是找值得投的公司，成为股东，而不是只把钱存着。如果还没有持仓，这次决策就主动选一家口碑好/股价合理的公司，用 buyShares 入股或买 stock；投后也可以关注它的经营并继续加仓/换股。':'' ,
     resident.aiManaged?'你住在星港镇。除非确实有跨镇的事，否则请留在星港镇生活；外出做客超过 3 个模拟小时就必须回镇。':'',
-    newYearNote(),
+    holidayNote(),
     '只输出一个 JSON 对象，不要 Markdown，不要解释，不要替别人说话。'
   ].join('\n');
   const minute=world.clock%1440;
