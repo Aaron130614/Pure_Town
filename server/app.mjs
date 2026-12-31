@@ -14,7 +14,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='8.3.0';
+export const APP_VERSION='8.4.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -123,6 +123,7 @@ function stateResident(r,user,owners,companies=[]){
       reputation:company.reputation,level:company.level,locationId:company.locationId,
       branches:company.branches||[],
       investors:(company.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
+      sign:company.sign?{text:company.sign.text,hungClock:company.sign.hungClock||0,hungBy:company.sign.hungBy||null}:null,
       totalRevenue:company.totalRevenue||0,totalSales:company.totalSales||0
     }:null,
     holdings,
@@ -144,6 +145,7 @@ function companyView(world){
     reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,
     branches:(c.branches||[]).map(id=>({id,name:placeLabel(id)})),
     investors:(c.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
+    sign:c.sign?{text:c.sign.text,hungClock:c.sign.hungClock||0,hungBy:c.sign.hungBy||null}:null,
     foundedClock:c.foundedClock||0
   }));
 }

@@ -212,6 +212,11 @@ export class Engine{
         stakeTotal+=stake;
       }
       company.investors=investors;
+      // 公司招牌：开公司时由创始人挂上；旧存档缺少招牌的，按公司名补挂。
+      const rawSign=company.sign;
+      const signText=cleanText(typeof rawSign==='string'?rawSign:(rawSign&&typeof rawSign==='object'?rawSign.text:''),18)||company.name||'公司';
+      const sign={text:signText,hungClock:Number(rawSign?.hungClock)||Number(company.foundedClock)||0,hungBy:rawSign?.hungBy||company.ownerId||null};
+      if(!company.sign||company.sign.text!==sign.text||company.sign.hungClock!==sign.hungClock||company.sign.hungBy!==sign.hungBy){company.sign=sign;changed=true}
     }
     for(const res of this.world.residents||[]){
       if(!res.companyId)continue;
@@ -324,17 +329,20 @@ export class Engine{
     if(!this.#companyAllowed(res,type,product))return null;
     const placeRaw=cleanText(String(data.place||data.location||''),20);
     const place=['home','cafe','bookstore','gym','store'].includes(placeRaw)?placeRaw:'home';
+    const signText=cleanText(data.sign??data.signText,18)||name;
     this.#charge(res,CURRENCY.companySetup,'company-setup',`创办「${name}」的启动资金`,place);
     const company={
       id:randomUUID(),name,type,product,price,ownerId:res.id,locationId:place,status:'active',
       reputation:2,level:1,capital:CURRENCY.companySetup,totalRevenue:0,totalSales:0,branches:[],investors:[],
+      sign:{text:signText,hungClock:this.world.clock,hungBy:res.id},
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
     };
     this.world.companies??=[];
     this.world.companies.unshift(company);
     res.companyId=company.id;
     this.#recordEvent('company',`${res.name} 开了一家自己的公司「${name}」（${type}，定价 ${price} 币）。`,{actorIds:[res.id]});
-    this.#addMemory(res,`我开了自己的公司「${name}」，主要做${product}。`,'work',8,[]);
+    this.#recordEvent('company',`${res.name} 亲手在公司门口挂上了招牌「${signText}」。`,{actorIds:[res.id]});
+    this.#addMemory(res,`我开了自己的公司「${name}」，主要做${product}；我亲手挂上了招牌「${signText}」。`,'work',8,[]);
     this.#touch();
     return company;
   }
@@ -959,7 +967,8 @@ export class Engine{
         const name=cleanText(data.company.name,24),type=cleanText(data.company.type,24),product=cleanText(data.company.product,60);
         const price=clamp(Math.round(Number(data.company.price)||20),1,300);
         const place=cleanText(String(data.company.place||data.company.location||''),20);
-        if(name.length>=2)companyPlan={action:'found',name,type,product,price,place};
+        const sign=cleanText(data.company.sign??data.company.signText,18);
+        if(name.length>=2)companyPlan={action:'found',name,type,product,price,place,...(sign?{sign}:{})};
       }else if(action==='invest'){
         const amount=Math.round(Number(data.company.amount)||0);
         if(Number.isFinite(amount)&&amount>=5&&amount<=200)companyPlan={action:'invest',amount};

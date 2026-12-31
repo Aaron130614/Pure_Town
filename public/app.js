@@ -374,6 +374,7 @@ function renderMap(){
   syncPlaces();
   syncBaseHits();
   syncBuildings();
+  syncCompanySigns();
   computeMapSlots();
   syncActors();
 }
@@ -543,6 +544,39 @@ function syncBuildings(){
   }
   if(changed)layer.innerHTML=list.join('');
   layer.querySelectorAll('[data-place]').forEach(b=>b.classList.toggle('on',b.dataset.place===locationFilter));
+}
+function syncCompanySigns(){
+  if(!state)return;
+  const layer=$('signLayer');
+  if(!layer)return;
+  if(!layer.dataset.built){
+    layer.addEventListener('click',e=>{
+      const button=e.target.closest('[data-sign-owner]');
+      if(!button)return;
+      e.stopPropagation();
+      openResident(button.dataset.signOwner);
+    });
+    layer.dataset.built='1';
+  }
+  const companies=(state.world?.companies||[]).filter(c=>c&&c.status!=='closed'&&c.sign?.text);
+  const byLoc=new Map();
+  for(const company of companies){
+    const locId=company.locationId||'home';
+    if(!byLoc.has(locId))byLoc.set(locId,[]);
+    byLoc.get(locId).push(company);
+  }
+  const html=[];
+  for(const [locId,list] of byLoc){
+    const p=placeLabel(locId);
+    if(!p)continue;
+    const sorted=[...list].sort((a,b)=>(Number(b.totalRevenue)||0)-(Number(a.totalRevenue)||0)||(Number(b.reputation)||0)-(Number(a.reputation)||0));
+    const shown=sorted.slice(0,3);
+    const more=sorted.length-shown.length;
+    const signs=shown.map(c=>`<button type="button" class="companySign" data-sign-owner="${esc(c.ownerId||'')}" title="${esc(c.sign?.text||c.name)} · 老板 ${esc(c.ownerName||'')} · 点击查看老板"><span class="companySignNail"></span><span class="companySignText">${esc(c.sign?.text||c.name)}</span></button>`).join('')+(more>0?`<span class="companySignMore">+${more}</span>`:'');
+    html.push(`<div class="companySigns" style="left:${p.x.toFixed(2)}%;top:calc(${p.y.toFixed(2)}% - 10px)">${signs}</div>`);
+  }
+  layer.innerHTML=html.join('');
+  layer.hidden=!html.length;
 }
 function syncActors(){
   if(!state)return;
@@ -1138,6 +1172,14 @@ function renderInterior(){
       staffEl.textContent=`负责人：${manager} · 成员：${employees}`;
       staffEl.hidden=false;
     }else{staffEl.textContent='';staffEl.hidden=true;}
+  }
+  const locationCompanies=(state.world?.companies||[]).filter(c=>c.status!=='closed'&&(c.locationId||'home')===plan.id);
+  const signsEl=$('interiorSigns');
+  if(signsEl){
+    signsEl.hidden=!locationCompanies.length;
+    signsEl.innerHTML=locationCompanies.length
+      ?`<span class="interiorSignsLead">门口招牌</span>${locationCompanies.map(c=>`<span class="interiorSignBadge"><b>${esc(c.sign?.text||c.name)}</b><small>${esc(c.ownerName||'')}</small></span>`).join('')}`
+      :'';
   }
   $('interiorFloorTabs').innerHTML=plan.floors.map((f,i)=>`<button type="button" data-interior-floor="${i}" class="${i===floorIndex?'on':''}" role="tab" aria-selected="${i===floorIndex}">${esc(f.name||((i+1)+'F'))}${f.label?` · ${esc(f.label)}`:''}<small>${counts[i]} 人</small></button>`).join('');
   const floorResidents=inside.filter(r=>residentFloorIndex(r,plan)===floorIndex);

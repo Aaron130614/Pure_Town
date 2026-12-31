@@ -59,7 +59,7 @@ test('主线约束：AI 不能突然转行或开不相关的公司，但可以�
     const system=messages.find(m=>m.role==='system')?.content||'';
     if(system.includes('社会关系观察员')||system.includes('面对面说话')||system.includes('日记'))return {say:'你好。',end:true,summary:'聊了聊。',a:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'},b:{memory:'聊了。',affinityDelta:1,trustDelta:1,label:'朋友'}};
     if(nameOf(messages)==='阿澈')return {thought:'我想改行做摄影。',place:'home',activity:'工作',action:'试着拍一组照片',duration:20,mood:'认真',job:'摄影师',company:{action:'found',name:'光影摄影',type:'摄影工作室',product:'写真',price:25,place:'cafe'}};
-    if(nameOf(messages)==='小满')return {thought:'我想开自己的咖啡馆。',place:'home',activity:'工作',action:'筹备自己的咖啡馆',duration:20,mood:'兴奋',company:{action:'found',name:'小满的咖啡馆',type:'咖啡馆',product:'咖啡与甜点',price:18,place:'cafe'}};
+    if(nameOf(messages)==='小满')return {thought:'我想开自己的咖啡馆。',place:'home',activity:'工作',action:'筹备自己的咖啡馆',duration:20,mood:'兴奋',company:{action:'found',name:'小满的咖啡馆',type:'咖啡馆',product:'咖啡与甜点',price:18,place:'cafe',sign:'小满咖啡屋'}};
     return {thought:'先待着。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'};
   };
   const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
@@ -78,6 +78,8 @@ test('主线约束：AI 不能突然转行或开不相关的公司，但可以�
   assert.equal(world.companies.some(c=>c.ownerId===a.id),false,'设计主线不能突然开摄影公司');
   assert.equal(a.job,'插画师','设计主线不能突然转行成摄影师');
   assert.equal(world.companies.find(c=>c.ownerId===b.id)?.type,'咖啡馆','咖啡师开咖啡馆属于主线内');
+  assert.equal(world.companies.find(c=>c.ownerId===b.id)?.sign?.text,'小满咖啡屋','开公司时可以自己定招牌文字');
+  assert.ok(world.events.some(e=>e.type==='company'&&/亲手.*挂上了招牌「小满咖啡屋」/.test(e.text)),'创始人要亲手挂上招牌');
   assert.equal(world.events.some(e=>e.type==='job'&&e.actorIds?.includes(a.id)),false);
   // 纯函数边界。
   const core={fields:['编程'],identity:'程序员',job:'程序员',interests:['编程','写代码'],goal:'开编程工作室',companyType:'编程工作室',product:'软件',ambition:'开编程工作室'};
@@ -108,6 +110,8 @@ test('模型明确说要开公司但漏填 company 字段时，会按人物主�
   const company=world.companies.find(c=>c.ownerId===b.id);
   assert.equal(company.type,'咖啡馆');
   assert.match(company.name,/小满的咖啡馆/);
+  assert.equal(company.sign?.text,company.name,'没写 sign 时默认用公司名做招牌');
+  assert.equal(company.sign?.hungBy,b.id,'招牌由创始人自己挂上');
 });
 
 test('公司可以在其他创业空间开分店，分店提高营收',async t=>{
@@ -134,6 +138,21 @@ test('公司可以在其他创业空间开分店，分店提高营收',async t=>
   assert.deepEqual(company.branches,['bookstore']);
   assert.equal(a.money,60,'开分店花 40 纯纯币');
   assert.ok(world.events.some(e=>e.type==='company'&&/分店/.test(e.text)));
+});
+
+test('旧公司缺少招牌时，加载世界会按公司名自动补挂',t=>{
+  const store=makeStore(t);
+  const chat=async()=>({thought:'先看看。',place:'home',activity:'relax',action:'在家休息',duration:60,mood:'平静'});
+  const engine=new Engine({store,chat,resolve:()=>API,concurrency:1});
+  t.after(()=>engine.stop());
+  engine.seedDemo();
+  const a=store.world.residents.find(r=>r.name==='阿澈');
+  store.world.companies.push({id:'legacy-company',name:'阿澈设计事务所',type:'设计工作室',product:'插画',price:24,ownerId:a.id,locationId:'cafe',status:'active',reputation:2,level:1,capital:20,totalRevenue:0,totalSales:0,branches:[],foundedClock:store.world.clock,foundedAt:Date.now(),lastSettleDay:null});
+  a.companyId='legacy-company';
+  new Engine({store,chat,resolve:()=>API,concurrency:1});
+  const company=store.world.companies.find(c=>c.id==='legacy-company');
+  assert.equal(company.sign?.text,'阿澈设计事务所');
+  assert.equal(company.sign?.hungBy,a.id,'补挂的招牌仍记在创始人名下');
 });
 
 test('居民可以入股别人的公司，并按持股比例分享每日市场营收',async t=>{
