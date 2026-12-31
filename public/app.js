@@ -777,13 +777,17 @@ function bindMapView(){
     box.classList.add('dragging');
     mapDragging={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,panX:mapPanX,panY:mapPanY};
     mapMoved=false;
-    try{box.setPointerCapture(e.pointerId)}catch{}
+    // 关键：按下时先不 setPointerCapture，否则 pointerup/click 会被重定向到地图容器，
+    // 建筑热区收不到 click，点建筑就进不了平面图。只有真的开始拖动才捕获指针。
   });
   box.addEventListener('pointermove',e=>{
     if(!mapDragging||e.pointerId!==mapDragging.id)return;
     const dx=e.clientX-mapDragging.startX,dy=e.clientY-mapDragging.startY;
-    if(Math.hypot(dx,dy)>4)mapMoved=true;
-    if(!mapMoved)return;
+    if(!mapMoved){
+      if(Math.hypot(dx,dy)<=4)return;
+      mapMoved=true;
+      try{box.setPointerCapture(e.pointerId)}catch{}
+    }
     box.classList.add('dragging');
     mapPanX=mapDragging.panX+dx;mapPanY=mapDragging.panY+dy;applyMapTransform();
   });
