@@ -763,7 +763,7 @@ function zoomMapAt(factor,clientX,clientY){
   const px=clientX==null?rect.width/2:clientX-rect.left;
   const py=clientY==null?rect.height/2:clientY-rect.top;
   const old=mapZoom;
-  const next=Math.max(1,Math.min(4,Math.round(old*factor*100)/100));
+  const next=Math.max(0.25,Math.min(6,Math.round(old*factor*100)/100));
   if(next===old)return;
   mapPanX=px-(px-mapPanX)*(next/old);
   mapPanY=py-(py-mapPanY)*(next/old);
@@ -772,8 +772,9 @@ function zoomMapAt(factor,clientX,clientY){
 }
 function bindMapView(){
   const box=$('mapViewport');if(!box)return;
-  box.addEventListener('wheel',e=>{e.preventDefault();zoomMapAt(e.deltaY<0?1.18:1/1.18,e.clientX,e.clientY)},{passive:false});
+  box.addEventListener('wheel',e=>{e.preventDefault();zoomMapAt(e.deltaY<0?1.12:1/1.12,e.clientX,e.clientY)},{passive:false});
   box.addEventListener('pointerdown',e=>{
+    box.classList.add('dragging');
     mapDragging={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,panX:mapPanX,panY:mapPanY};
     mapMoved=false;
     try{box.setPointerCapture(e.pointerId)}catch{}
