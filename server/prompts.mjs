@@ -162,7 +162,7 @@ export function decisionMessages(world,resident){
     `\n【你的公司】\n${myCompanyText}\n${myCompany?'':'如果你还没有公司，这次决策优先把 company 填成 found；开公司和去某地/做别的事可以同时安排。'}` ,
     `\n【镇上的公司】\n${companyLines}\n想买别家公司的东西，在 purchase 里写 company（公司名）；想开公司就按下面的格式填写。`,
     `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
-    debt>0?`\n【还债压力】你现在还欠银行 ${debt} 纯纯币，这件事一直压在你心上。你很想赶紧还清：拿到公司营收、项目收入或任何现金后，先把欠款还上；有余力就多经营、多接单、多赚钱，别让欠款继续拖着。`:'',
+    debt>0?`\n【还债压力】你现在还欠银行 ${debt} 纯纯币，这件事一直压在你心上。你很想赶紧还清：这次决策请把赚钱/还债放在最前面，优先经营公司、接单、提供服务或直接走 bank 还款；社交、散步、发呆可以等还清欠款之后再说。拿到公司营收、项目收入或任何现金后，你会先还债，别让欠款继续拖着。`:'',
     `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
     `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
     `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"${resident.townId&&resident.townId!=='chun'?`${resident.townId}-market|${resident.townId}-studio|${resident.townId}-cafe`: 'cafe|bookstore|gym|store'}（公司只能开在创业空间/店铺，不能开在公寓里）","sign":"招牌文字（可选，默认用公司名，最多18字）"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金；开张时你会亲自动手，在公司门口挂上自己的招牌（招牌会出现在小镇地图和创业空间门口）。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"promote","amount":金额} 投放广告（${COMPANY_PROMOTION.minAmount}–${COMPANY_PROMOTION.maxAmount} 币，12 个模拟小时内每日市场营收提高，最多 +${Math.round(COMPANY_PROMOTION.maxBoost*100)}%；只影响每日市场营收，不影响项目收入和居民购买）、{"action":"close"} 关掉公司。`,
