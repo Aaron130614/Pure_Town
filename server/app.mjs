@@ -9,13 +9,13 @@ import {AiError,apiSummary,chatEndpoint,chatJson,hasAnyApi,ollamaEndpoint,resolv
 import {hashPassword,verifyPassword,validateDisplayName,validatePassword,validateUsername} from './auth.mjs';
 import {allLocations} from '../shared/layout.mjs';
 import {characterDraftMessages,assistantMessages} from './prompts.mjs';
-import {economyStats,stockPrice,stockMarketView} from '../shared/economy.mjs';
+import {economyStats,stockPrice,stockMarketView,companyIncomeBreakdown} from '../shared/economy.mjs';
 import {getHoliday} from '../shared/holidays.mjs';
 import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='11.0.0';
+export const APP_VERSION='12.0.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -151,7 +151,7 @@ function companyView(world){
     id:c.id,name:c.name,type:c.type,product:c.product,price:c.price,ownerId:c.ownerId,
     ownerName:(world.residents||[]).find(r=>r.id===c.ownerId)?.name||'已离开',
     locationId:c.locationId||'home',locationName:placeLabel(c.locationId||'home'),
-    reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,customers:Math.round(Number(c.customers)||0),
+    reputation:c.reputation,level:c.level,capital:c.capital||0,totalRevenue:c.totalRevenue||0,totalSales:c.totalSales||0,customers:Math.round(Number(c.customers)||0),income:companyIncomeBreakdown(c,world.clock),interior:c.interior||null,
     branches:(c.branches||[]).map(id=>({id,name:placeLabel(id)})),
     investors:(c.investors||[]).map(inv=>({id:inv.id,name:inv.name||'',amount:Number(inv.amount)||0,stake:Number(inv.stake)||0})),
     sign:c.sign?{text:c.sign.text,hungClock:c.sign.hungClock||0,hungBy:c.sign.hungBy||null}:null,
@@ -440,6 +440,12 @@ export function createApp({dataDir,env=process.env,concurrency=Number(env.PURETO
           if(error instanceof AiError||error.status)throw error;
           throw httpError(error?.message||'生成失败，请稍后再试',400);
         }
+      }
+      if(req.method==='POST'&&path==='/api/interior/interact'){
+        if(!user)throw httpError('请先登录',401);
+        const body=await readBody(req);
+        try{return json(res,200,engine.userInteractObject(user,body||{}))}
+        catch(error){throw httpError(error?.message||'无法和这个物件互动',400)}
       }
       if(req.method==='POST'&&path==='/api/residents'){
         if(!user)throw httpError('请先登录',401);

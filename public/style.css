@@ -1836,3 +1836,54 @@ body.newyear .timeChip{background:#fff3d6;border-color:#e8b04a}
 @keyframes hdFloat{0%,100%{margin-top:0}50%{margin-top:-4px}}
 @keyframes hdBalloon{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-14px) rotate(2deg)}}
 @media (max-width:760px){.hdBanner{top:76px;gap:6px;padding:6px 10px;flex-wrap:wrap;justify-content:center;border-radius:16px}.hdSub{display:none}.hdBanner b{font-size:12px}.hdChip{padding:2px 7px;font-size:10px}.hdMoon{width:76px;height:76px;right:4%;top:6%}.hdRabbit{font-size:24px;top:calc(6% + 56px)}.hdBalloon.b2,.hdBalloon.b4,.hdBalloon.b5{display:none}}
+
+
+/* v18: 居民动作动画 + 室内互动反馈 */
+.actorFx{position:absolute;top:-5px;right:8px;z-index:3;font-size:15px;line-height:1;opacity:0;pointer-events:none;filter:drop-shadow(0 2px 1px rgba(20,20,20,.28));transition:opacity .2s ease}
+.actor.hasFx .actorFx{opacity:1;animation:actFxFloat 1.9s ease-in-out infinite}
+.actor.moving .actorFx,.actor.thinking .actorFx{opacity:0}
+.actor.acting[data-act="work"] .actorSprite,.actor.acting[data-act="create"] .actorSprite{animation:actType .62s steps(2) infinite}
+.actor.acting[data-act="build"] .actorSprite{animation:actHammer .7s ease-in-out infinite}
+.actor.acting[data-act="exercise"] .actorSprite{animation:actBounce .55s ease-in-out infinite}
+.actor.acting[data-act="music"] .actorSprite{animation:actSway .9s ease-in-out infinite}
+.actor.acting[data-act="cook"] .actorSprite{animation:actWiggle .8s ease-in-out infinite}
+.actor.acting[data-act="eat"] .actorSprite{animation:actNibble .75s ease-in-out infinite}
+.actor.acting[data-act="read"] .actorSprite{animation:actRead 2.4s ease-in-out infinite}
+.actor.acting[data-act="romance"] .actorSprite{animation:actHeart 1.6s ease-in-out infinite}
+.actor.acting[data-act="shop"] .actorSprite,.actor.acting[data-act="wander"] .actorSprite{animation:actWalk .8s ease-in-out infinite}
+.actor.acting[data-act="shower"] .actorSprite{animation:actShake .5s ease-in-out infinite}
+.actor.acting[data-act="relax"] .actorSprite{animation:actBreathe 2.8s ease-in-out infinite}
+.actor.acting[data-act="family"] .actorSprite{animation:actSway 2.2s ease-in-out infinite}
+.actor.chatting .actorSprite{animation:actChat .9s ease-in-out infinite}
+.interiorActor{position:absolute}
+.interiorActor .intFx{position:absolute;top:-4px;right:-2px;font-size:15px;line-height:1;pointer-events:none;filter:drop-shadow(0 2px 1px rgba(20,20,20,.28));animation:actFxFloat 1.9s ease-in-out infinite}
+.interiorActor .intSprite{display:inline-flex;align-items:flex-end;justify-content:center;animation:actBreathe 2.6s ease-in-out infinite}
+.interiorActor[data-act="work"] .intSprite,.interiorActor[data-act="create"] .intSprite{animation:actType .62s steps(2) infinite}
+.interiorActor[data-act="exercise"] .intSprite{animation:actBounce .55s ease-in-out infinite}
+.interiorActor[data-act="music"] .intSprite{animation:actSway .9s ease-in-out infinite}
+.interiorActor[data-act="eat"] .intSprite{animation:actNibble .75s ease-in-out infinite}
+.interiorActor[data-act="romance"] .intSprite{animation:actHeart 1.6s ease-in-out infinite}
+.interiorActor[data-act="build"] .intSprite{animation:actHammer .7s ease-in-out infinite}
+.interiorStage [data-active="1"]{filter:drop-shadow(0 0 7px rgba(255,220,140,.65))}
+@keyframes actFxFloat{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-6px) rotate(4deg)}}
+@keyframes actType{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes actHammer{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg) translateY(2px)}}
+@keyframes actBounce{0%,100%{transform:translateY(0)}40%{transform:translateY(-7px)}}
+@keyframes actSway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes actWiggle{0%,100%{transform:rotate(-2deg) translateX(0)}25%{transform:rotate(2deg) translateX(-2px)}75%{transform:rotate(-2deg) translateX(2px)}}
+@keyframes actNibble{0%,100%{transform:translateY(0)}50%{transform:translateY(2px) scale(.98)}}
+@keyframes actRead{0%,100%{transform:rotate(-1deg) translateY(0)}50%{transform:rotate(1deg) translateY(2px)}}
+@keyframes actHeart{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes actWalk{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes actShake{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}
+@keyframes actBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
+@keyframes actChat{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+
+
+/* v19: 公司业务主题办公室切换 */
+.interiorCompanyTabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 7px}
+.interiorCompanyTabs[hidden]{display:none}
+.interiorCompanyLead{font-size:10px;font-weight:800;color:var(--ink-faint);letter-spacing:.5px}
+.interiorCompanyTab{border:1.5px solid var(--line);background:#fffdf7;color:var(--ink-soft);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;line-height:1.4;cursor:pointer}
+.interiorCompanyTab:hover{border-color:var(--forest-mid);color:var(--forest)}
+.interiorCompanyTab.on{background:var(--forest);border-color:var(--forest-deep);color:#fffaf0}

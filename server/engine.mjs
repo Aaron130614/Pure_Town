@@ -9,6 +9,9 @@ import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeF
 import {ensureStaffing} from '../shared/staffing.mjs';
 import {facilityForActivity} from '../shared/facilities.mjs';
 import {AI_TOWN,AI_TOWN_PROFILES,AI_TOWN_KEYS,aiTownLocations,aiTownDefaultPlaces} from '../shared/towns.mjs';
+import {interiorFor,residentFloorIndex} from '../shared/interiors.mjs';
+import {designCompanyInterior} from '../shared/companyInteriors.mjs';
+import {interiorFloorObjects} from '../public/interior.js';
 import {realClockMinutes} from '../shared/clock.mjs';
 import {getHoliday} from '../shared/holidays.mjs';
 
@@ -269,6 +272,8 @@ export class Engine{
       if(!company)res.companyId=null;
     }
     if(this.#ensureInvestors())changed=true;
+    if(this.realTime&&this.#ensureMainCompanies())changed=true;
+    if(this.#ensureCompanyInteriors())changed=true;
     if(this.#migrateCompanyPlaces())changed=true;
     if(this.#ensureCompanyCustomers())changed=true;
     if(this.#seedShareholders())changed=true;
@@ -278,6 +283,41 @@ export class Engine{
     for(const res of this.world.residents||[])if(!Array.isArray(res.stocks))res.stocks=[];
     ensureStaffing(this.world);
     if(changed)this.#touch();
+  }
+  // 现实同步模式下，主镇每个成年居民都尽快有一家自己的公司（还没公司的自动按主线开起来）。
+  #ensureMainCompanies(){
+    let changed=false;
+    for(const res of this.world.residents||[]){
+      if(res.isChild||res.aiManaged)continue;
+      if(res.townId&&res.townId!=='chun')continue;
+      if(this.#companyOf(res.id))continue;
+      const preset=careerPresetFor(res.identity||'')||careerPresetFor(res.job||'')||careerPresetFor((res.interests||[]).join(' '));
+      const core=res.core||{};
+      const rawTypes=[preset?.companyType,core.companyType,companyTypeFor([res.identity,res.job,...(res.interests||[])].join(' '))?.type,String(core.ambition||res.companyAmbition||'').replace(/^开一家(自己的)?/,'').replace(/公司$/,'').trim()].filter(Boolean);
+      const types=[];for(const t of rawTypes){const type=/公司|工作室|店|馆|坊|社|中心|事务所|咖啡馆|书店|健身房/.test(t)?t:t+'工作室';if(!types.includes(type))types.push(type)}
+      const product=preset?.product||core.product||'自己的产品/服务';
+      for(const type of types){
+        const place=this.#startupPlaceFor('chun',type,'');
+        const company=this.#createCompany(res,{name:`${res.name}的${type}`,type,product,place});
+        if(company){changed=true;break}
+      }
+    }
+    return changed;
+  }
+  // 老公司补上 AI 业务主题室内；新公司在 #createCompany 时已经生成。
+  #ensureCompanyInteriors(){
+    let changed=false;
+    for(const c of this.world.companies||[]){
+      if(c.status==='closed')continue;
+      const base=interiorFor(this.world,c.locationId);
+      if(!base)continue;
+      const design=designCompanyInterior(c,base);
+      if(!design?.floors?.length)continue;
+      if(!c.interior||c.interior.style!==design.style||!Array.isArray(c.interior.floors)||!c.interior.floors.length){
+        c.interior={style:design.style,label:design.label,floors:design.floors};changed=true;
+      }
+    }
+    return changed;
   }
   #ensureInvestors(){
     const all=this.world.residents||[];
@@ -645,6 +685,11 @@ export class Engine{
       promoUntil:0,promoBoost:0,
       foundedClock:this.world.clock,foundedAt:Date.now(),lastSettleDay:null
     };
+    try{
+      const basePlan=interiorFor(this.world,place);
+      const design=designCompanyInterior(company,basePlan);
+      if(design?.floors?.length)company.interior={style:design.style,label:design.label,floors:design.floors};
+    }catch{}
     this.world.companies??=[];
     this.world.companies.unshift(company);
     res.companyId=company.id;
@@ -751,11 +796,13 @@ export class Engine{
       const pct=Math.round(stake*10000)/100;
       this.#recordTx('company-revenue','market',res.id,share,`${company.name}每日营收（${pct}% 股东分红）`,company.locationId||res.location);
       this.#addMemory(res,`我入股的「${company.name}」今天给我分红 ${share} 纯纯币。`,'work',2);
+      this.#autoRepayDebt(res,{keep:10,ratio:0.85});
     }
     const ownerShare=Math.max(0,revenue-distributed);
     if(ownerShare>0){
       owner.money=(Number(owner.money)||0)+ownerShare;
       this.#recordTx('company-revenue','market',owner.id,ownerShare,`${company.name}每日营收`,company.locationId||owner.location);
+      this.#autoRepayDebt(owner,{keep:10,ratio:0.85});
     }
     return ownerShare;
   }
@@ -1160,6 +1207,8 @@ export class Engine{
     }
     // 服务器跨午夜运行时也要触发新节日的系统事件和居民记忆。
     if(this.#ensureHolidayGreeting())this.#touch();
+    if(this.realTime&&now-(this.lastAutoCompanyAt||0)>20000){this.lastAutoCompanyAt=now;if(this.#ensureMainCompanies())this.#touch();}
+    if(this.realTime&&now-(this.lastDebtSweepAt||0)>15000){this.lastDebtSweepAt=now;for(const res of this.world.residents||[]){if(!res.isChild&&Number(res.debt)>0&&Number(res.money)>15)this.#autoRepayDebt(res,{keep:10,ratio:0.85});}}
     this.#updateNeeds(simMinutes);
     for(const res of [...this.world.residents])this.#progress(res);
     this.#returnAiResidentsHome();
@@ -1900,6 +1949,21 @@ export class Engine{
     if(paid>0)this.#recordTx(type,res.id,'town',paid,note,place);
     return {paid,shortfall};
   }
+  // 一有现金就主动还债：债务压力会让居民优先还钱，再考虑消费。
+  #autoRepayDebt(res,{keep=10,ratio=0.75}={}){
+    if(!res||res.isChild)return 0;
+    const debt=Math.max(0,Number(res.debt)||0);
+    const cash=Math.max(0,Number(res.money)||0);
+    if(debt<=0||cash<=keep+5)return 0;
+    const pay=Math.min(debt,Math.round((cash-keep)*ratio));
+    if(pay<=0)return 0;
+    res.money=cash-pay;res.debt=debt-pay;
+    res.enthusiasm=clamp((Number(res.enthusiasm)||68)+Math.min(4,1+Math.floor(pay/80)),0,100);
+    this.#recordTx('repay',res.id,'bank',pay,'主动偿还银行欠款','bank');
+    this.#addMemory(res,`我手头一有现金就还了银行 ${pay} 纯纯币，欠款还剩 ${Math.round(res.debt)}。`,'life',3);
+    this.#recordEvent('bank',`${res.name} 主动还了银行 ${pay} 纯纯币，欠款还剩 ${Math.round(res.debt)}。`,{actorIds:[res.id]});
+    return pay;
+  }
   // 银行操作：存款/取款/借款/还款。
   #applyBank(res,bank){
     if(!bank)return;
@@ -1959,6 +2023,7 @@ export class Engine{
         this.#recordEvent('company',`${res.name} 向「${targetCompany.name}」买了${plan.purchase.item}（${amount} 纯纯币）。`,{actorIds:[res.id,companyOwner.id]});
         this.#addMemory(res,`我向${companyOwner.name}的公司「${targetCompany.name}」买了${plan.purchase.item}，花了${amount}纯纯币。`,'life',3,[companyOwner.id]);
         this.#addMemory(companyOwner,`${res.name}买了我们公司「${targetCompany.name}」的${plan.purchase.item}（${amount}纯纯币）。`,'work',3,[res.id]);
+        this.#autoRepayDebt(companyOwner,{keep:10,ratio:0.85});
         // 交易也算一次来往，关系稍微拉近。
         for(const [x,y] of [[res,companyOwner],[companyOwner,res]]){
           const rel=x.relations?.[y.id];
@@ -2016,6 +2081,7 @@ export class Engine{
     this.#recordTx('company-project','market',res.id,amount,`${company.name}项目收入（${pay.minutes}分钟）`,company.locationId||res.location);
     this.#recordEvent('company',`${res.name} 经营「${company.name}」${pay.minutes}分钟，项目收入 ${amount} 纯纯币。`,{actorIds:[res.id]});
     this.#addMemory(res,`我经营自己的公司「${company.name}」${pay.minutes}分钟，项目收入${amount}纯纯币。`,'work',3);
+    this.#autoRepayDebt(res,{keep:10,ratio:0.85});
   }
   // 每天 06:00：扣房租 + 银行利息；每天 20:00：公司结算每日市场营收。
   // 注意：利息必须和房租一样「每天只结算一次」，否则会在每个 tick 重复计息，债务爆炸。
@@ -2039,16 +2105,8 @@ export class Engine{
           const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
           if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
         }
-        // 有现金时自动还一部分欠款，保留至少 10 币生活费；让“还钱”真的会发生。
-        if(res.debt>0&&(Number(res.money)||0)>15){
-          const pay=Math.min(res.debt,Math.round(((Number(res.money)||0)-10)*0.5));
-          if(pay>0){
-            res.money=(Number(res.money)||0)-pay;res.debt=Math.max(0,(Number(res.debt)||0)-pay);
-            res.enthusiasm=clamp((Number(res.enthusiasm)||68)+2,0,100);
-            this.#recordTx('repay',res.id,'bank',pay,'自动偿还部分欠款','bank');
-            this.#addMemory(res,`我自动还了银行${pay}纯纯币，欠款少了一点。`,'life',2);
-          }
-        }
+        // 有现金就主动多还一些（保留 10 币生活费），让欠款尽快清掉。
+        if(res.debt>0)this.#autoRepayDebt(res,{keep:10,ratio:0.85});
         // 热情：越有公司、越有欠款压力、越缺现金，越会主动找事做；每天缓慢回升。
         const hasCompany=!!this.#companyOf(res.id);
         res.enthusiasm=clamp((Number(res.enthusiasm)||68)+(hasCompany?1:0)+(res.debt>0?2:0)+((Number(res.money)||0)<20?2:0),0,100);
@@ -2077,6 +2135,53 @@ export class Engine{
         this.#addMemory(owner,`我的公司「${company.name}」今天进账 ${ownerShare} 纯纯币${dividend>0?`（公司总营收 ${revenue}，${dividend} 分给股东）`:''}。`,'work',3);
       }
     }
+  }
+  // 用户点击室内物件：不只是本地开关，而是会真的影响屋里居民（需求、关系、记忆、动态）。
+  userInteractObject(user,input={}){
+    if(!user)throw new Error('请先登录');
+    const locationId=cleanText(String(input.locationId||''),40);
+    const floor=Math.max(0,Math.round(Number(input.floor)||0));
+    const objectId=cleanText(String(input.objectId||''),140);
+    const plan=interiorFor(this.world,locationId,cleanText(String(input.companyId||''),80));
+    if(!plan)throw new Error('这里没有可进入的室内平面图');
+    const objects=interiorFloorObjects(plan,floor)||[];
+    const obj=objects.find(o=>o.id===objectId);
+    if(!obj)throw new Error('没有找到这个物件');
+    this.userInteractAt??=new Map();
+    const cooldownKey=`${user.id}:${locationId}:${floor}:${objectId}`;
+    const now=Date.now();
+    if(now-(this.userInteractAt.get(cooldownKey)||0)<6000)return {ok:true,changed:false,message:'刚刚已经互动过了，过一会儿再来看看。'};
+    this.userInteractAt.set(cooldownKey,now);
+    const name=obj.name||'物件',fx=obj.fx||'ambient';
+    let verb='把玩了一下',boost={fun:2};
+    if(/咖啡机|咖啡壶|茶水台|茶壶|饮水机|咖啡/.test(name)){verb='给大家冲了一杯热饮';boost={energy:6,social:4};}
+    else if(/留言簿|访客登记本|登记本|留言本|留言/.test(name)){verb='在留言簿上写了一句“今天也要好好生活”';boost={social:3};}
+    else if(/灶台|烤箱|锅|炉|蒸笼/.test(name)||fx==='fire'||fx==='steam'){verb='煮了一壶热茶，屋里暖了起来';boost={energy:4,social:2};}
+    else if(/书架|书|报刊|典藏|古籍/.test(name)){verb='抽出一本书翻了几页';boost={fun:4};}
+    else if(/电视|音响|音箱|投影|屏幕|麦克风|录音麦|唱片/.test(name)||['tv','screen','music'].includes(fx)){verb='放起了音乐/电视，屋里热闹了一点';boost={fun:5,social:2};}
+    else if(/绿植|花|植物|盆栽/.test(name)||fx==='plant'){verb='给绿植浇了水';boost={fun:2};}
+    else if(/床|沙发|椅|凳|卡座/.test(name)||['bed','seat'].includes(fx)){verb='把座位和靠垫整理得舒舒服服';boost={energy:3,social:1};}
+    else if(/电脑|工作台|办公桌|展示|画架|钢琴|琴|跑步机|哑铃|球|笔/.test(name)){verb='把桌面和物件摆得整整齐齐';boost={fun:3};}
+    else if(fx==='light'){verb='顺手打开了灯';boost={fun:1};}
+    else if(fx==='water'){verb='放了一点清水';boost={fun:2};}
+    const floorIdx=Math.max(0,Math.min(plan.floors.length-1,floor));
+    const inBuilding=(this.world.residents||[]).filter(r=>r.location===locationId&&!r.moving);
+    let targets=inBuilding.filter(r=>residentFloorIndex(r,plan)===floorIdx);
+    if(!targets.length)targets=inBuilding;
+    for(const r of targets){
+      r.needs??={energy:70,social:50,fun:50,hunger:70};
+      for(const [k,v] of Object.entries(boost))r.needs[k]=clamp((Number(r.needs[k])||0)+v,0,100);
+      r.enthusiasm=clamp((Number(r.enthusiasm)||68)+1,0,100);
+      r.relations??={};
+      r.relations.player??={label:'刚认识',affinity:0,trust:10};
+      r.relations.player.affinity=clamp((Number(r.relations.player.affinity)||0)+2,-100,100);
+      r.relations.player.trust=clamp((Number(r.relations.player.trust)||10)+1,0,100);
+      if((r.relations.player.affinity||0)>=25&&['刚认识','邻居','室友'].includes(r.relations.player.label))r.relations.player.label='朋友';
+      this.#addMemory(r,`用户${user.displayName||'用户'}来到${plan.name}，${verb}（${name}）。我正好在屋里，觉得被惦记着。`,'talk',3,['player']);
+    }
+    this.#recordEvent('player',`用户 ${user.displayName||'用户'} 来到${plan.name}，${verb}（${name}）${targets.length?`，${targets.map(r=>r.name).join('、')}在屋里感受到了`:'，不过屋里暂时没人'}。`,{actorIds:targets.map(r=>r.id)});
+    this.#touch();
+    return {ok:true,changed:true,verb,object:name,residents:targets.map(r=>r.name),message:`${verb}（${name}）${targets.length?`· ${targets.map(r=>r.name).join('、')}感受到了`:'· 屋里暂时没人，但物件留下的变化还在'}`};
   }
   // 用户只能通过对话给居民建议/提问；居民自己决定怎么回应、是否采纳。
   async userTalk(residentId,text){

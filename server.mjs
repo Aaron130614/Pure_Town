@@ -9,7 +9,7 @@ const {spawn}=await import('node:child_process');
 const env=process.env;
 const port=Number(env.PORT||3210);
 const host=env.HOST||'127.0.0.1';
-const app=createApp({env,aiTown:env.PURETOWN_AI_TOWN!=='0',realTime:env.PURETOWN_REALTIME!=='0'});
+const app=createApp({env,aiTown:env.PURETOWN_AI_TOWN==='1',realTime:env.PURETOWN_REALTIME!=='0'});
 const {server,store,engine}=app;
 
 server.listen(port,host,()=>{

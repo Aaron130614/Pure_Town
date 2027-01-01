@@ -409,7 +409,7 @@ export function isIndoorLocation(world, locationId) {
  * @param {string} locationId
  * @returns {null | {id:string,name:string,subtitle:string,kind:string,floors:Array<object>}}
  */
-export function interiorFor(world, locationId) {
+export function interiorFor(world, locationId, companyId = '') {
   if (typeof locationId !== 'string' || !locationId) return null;
 
   // 基础建筑：始终可以进入，名字/简介取 shared/layout.mjs 的现成地点数据。
@@ -417,13 +417,24 @@ export function interiorFor(world, locationId) {
     const kind = templateKindFor(BASE_KIND[locationId]);
     const template = TEMPLATES[kind];
     const base = LOCATION_BY_ID[locationId];
-    return makeInterior({
+    const basePlan = makeInterior({
       id: locationId,
       name: base?.name || BASE_NAMES[locationId] || locationId,
       desc: base?.desc || '',
       kind,
       template,
     });
+    // 公司业务主题室内：AI 按这家公司的业务重新布置的办公室。
+    const company=(world.companies||[]).find(c=>c&&c.id===companyId&&c.status!=='closed'&&(c.locationId||'')===locationId&&c.interior&&Array.isArray(c.interior.floors)&&c.interior.floors.length);
+    if(company){
+      return {
+        ...basePlan,
+        subtitle: `${company.name} · ${company.type||'公司'} · ${company.product||''}（AI 按业务重新布置）`,
+        floors: cloneFloors(company.interior.floors),
+        companyId: company.id
+      };
+    }
+    return basePlan;
   }
 
   // 动态建筑：必须已经建成，且 kind 能对应到一个模板。

@@ -79,13 +79,29 @@ const companyBranches=c=>Array.isArray(c?.branches)?c.branches.length:0;
 
 // 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
 // 传入当前时钟时，处于推广期的公司会按 promoBoost 提高每日市场营收。
-export function companyDailyRevenue(company, clock){
-  const base=4+companyLevel(company)*2+companyReputation(company)*0.05+companyBranches(company)*3;
-  const promo=clock!=null&&Number(company?.promoUntil)>Number(clock)?clampNum(company?.promoBoost,0,COMPANY_PROMOTION.maxBoost,0):0;
-  // 客户越多，每日市场营收越高（最多 +50%）。旧数据没有客户数时按 0 处理，保持原公式。
+export function companyIncomeBreakdown(company, clock){
+  const level=companyLevel(company),reputation=companyReputation(company),branches=companyBranches(company);
+  const base=4,levelBonus=level*2,reputationBonus=reputation*0.05,branchBonus=branches*3;
+  const raw=base+levelBonus+reputationBonus+branchBonus;
+  const promoOn=clock!=null&&Number(company?.promoUntil)>Number(clock);
+  const promo=promoOn?clampNum(company?.promoBoost,0,COMPANY_PROMOTION.maxBoost,0):0;
+  const demand=companyDemand(company?.price);
   const customers=clampNum(company?.customers,0,1000,0);
   const crowd=1+Math.min(0.5,customers/60);
-  return Math.max(1,Math.round(base*(1+promo)*companyDemand(company?.price)*crowd));
+  const revenue=Math.max(1,Math.round(raw*(1+promo)*demand*crowd));
+  const outsideStake=Math.min(COMPANY_SHARE.maxOutsideStake,(company?.investors||[]).reduce((sum,inv)=>sum+Math.max(0,Number(inv.stake)||0),0));
+  const shareholderShare=Math.round(revenue*outsideStake);
+  const rent=CURRENCY.companyRentPerDay+branches*CURRENCY.branchRentPerDay;
+  return {
+    base,levelBonus,reputationBonus,branchBonus,promo,raw,promoOn,demand,customers,crowd,revenue,
+    rent,outsideStake,shareholderShare,ownerNet:revenue-shareholderShare-rent,
+    projectFormula:'项目收入 = (4 + 等级×3 + 口碑×0.06 + 分店×2) × 需求系数 × (投入分钟/60)'
+  };
+}
+// 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
+// 传入当前时钟时，处于推广期的公司会按 promoBoost 提高每日市场营收。
+export function companyDailyRevenue(company, clock){
+  return companyIncomeBreakdown(company,clock).revenue;
 }
 
 // 股票/证券：股价随公司口碑、等级、累计营收和成交而涨跌。

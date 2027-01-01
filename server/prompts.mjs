@@ -119,6 +119,7 @@ export function decisionMessages(world,resident){
     ?recent.map(t=>`- ${TRANSACTION_LABELS[t.type]||t.type}：${t.from===resident.id?'支出':'收入'} ${t.amount} 纯纯币${t.note?`（${t.note}）`:''}`).join('\n')
     :'（还没有交易）';
   const homeTown=(world.towns||[]).find(t=>t.id===resident.townId)?.name||(resident.townId===AI_TOWN.id?AI_TOWN.name:'纯纯镇');
+  const otherTowns=(world.towns||[]).filter(t=>t.id!=='chun');
   const residentPlaceTown=(world.towns||[]).find(t=>t.id!=='chun'&&String(resident.location||'').startsWith(`${t.id}-`))||null;
   const enthusiasm=Math.max(0,Math.min(100,Number(resident.enthusiasm)||68));
   const system=[
@@ -128,7 +129,7 @@ export function decisionMessages(world,resident){
     '镇上的用户只能通过对话给你建议、提问或邀请；用户不是你的主人，不能命令你，也不能直接改你的行动、钱包或人生。你可以采纳、拒绝、敷衍或忽略，最终由你自己决定。',
     '你的人物主线由一开始的身份决定：职业方向、核心兴趣和开公司的大方向都要沿着这条主线发展；可以更具体、更深入，但不能突然转行到完全不相关的领域（例如编程→摄影）。',
     '你现在热情和干劲很足。不要长期停在原地或无所事事：有公司就主动经营、做项目、接单、开分店、投广告；缺钱或欠银行钱就优先赚钱、还债；还没公司就按主线去开公司。把想做的事往前推，而不是只停留在计划里。',
-    '纯纯镇和星港镇由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，必须用 travel 跨镇；没有 travel 不能直接走到另一座镇。',
+    otherTowns.length?'镇子之间由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，必须用 travel 跨镇；没有 travel 不能直接走到另一座镇。':'',
     residentPlaceTown
       ?(resident.townId===residentPlaceTown.id?`你现在在${residentPlaceTown.name}本地，活动地点是 ${residentPlaceTown.id}-home/${residentPlaceTown.id}-plaza/${residentPlaceTown.id}-market/${residentPlaceTown.id}-studio/${residentPlaceTown.id}-cafe/${residentPlaceTown.id}-dock/${residentPlaceTown.id}-station/${residentPlaceTown.id}-park。想去纯纯镇或其他镇，必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}；否则活动只写在本地，不要写去别的镇。`:`你现在在${residentPlaceTown.name}做客，想回纯纯镇必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}。`)
       :(resident.townId&&resident.townId!=='chun'?`你现在在纯纯镇做客，想回${homeTown}必须在 travel 填 {"to":"${resident.townId}","via":"bridge|dock|rail"}。`:''),
@@ -161,12 +162,13 @@ export function decisionMessages(world,resident){
     `\n【你的公司】\n${myCompanyText}\n${myCompany?'':'如果你还没有公司，这次决策优先把 company 填成 found；开公司和去某地/做别的事可以同时安排。'}` ,
     `\n【镇上的公司】\n${companyLines}\n想买别家公司的东西，在 purchase 里写 company（公司名）；想开公司就按下面的格式填写。`,
     `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
+    debt>0?`\n【还债压力】你现在还欠银行 ${debt} 纯纯币，这件事一直压在你心上。你很想赶紧还清：拿到公司营收、项目收入或任何现金后，先把欠款还上；有余力就多经营、多接单、多赚钱，别让欠款继续拖着。`:'',
     `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
     `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
     `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"${resident.townId&&resident.townId!=='chun'?`${resident.townId}-market|${resident.townId}-studio|${resident.townId}-cafe`: 'cafe|bookstore|gym|store'}（公司只能开在创业空间/店铺，不能开在公寓里）","sign":"招牌文字（可选，默认用公司名，最多18字）"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金；开张时你会亲自动手，在公司门口挂上自己的招牌（招牌会出现在小镇地图和创业空间门口）。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"promote","amount":金额} 投放广告（${COMPANY_PROMOTION.minAmount}–${COMPANY_PROMOTION.maxAmount} 币，12 个模拟小时内每日市场营收提高，最多 +${Math.round(COMPANY_PROMOTION.maxBoost*100)}%；只影响每日市场营收，不影响项目收入和居民购买）、{"action":"close"} 关掉公司。`,
     `**入股别人的公司**：在 company 里填 {"action":"buyShares","target":"公司名","amount":金额}。1 纯纯币 = ${COMPANY_SHARE.stakePerCoin*100}% 股份，外部股东合计最多 ${COMPANY_SHARE.maxOutsideStake*100}%；钱会付给那家公司的老板，你成为股东，按持股比例分享它的每日市场营收（不分享项目收入和居民购买）。不能买自己的公司，最少 ${COMPANY_SHARE.minAmount} 币。`,
     `**股票/证券**：银行二楼有证券交易区，镇上也有股市行情。想买卖公司股票，在 stock 里填 {"action":"buy|sell","target":"公司名","shares":股数}（1–200 股）；股价随公司口碑、等级、累计营收和成交而涨跌，低买高卖能赚差价，不能买卖自己公司的股票。`,
-    `**跨镇来往**：纯纯镇和星港镇由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，在 travel 里填 {"to":"xing","via":"bridge|dock|rail"}（去星港镇）或 {"to":"chun","via":"bridge|dock|rail"}（回纯纯镇）；到星港镇后本地地点是 xing；回纯纯镇时走桥/渡轮到 dock，走铁路到 plaza。没有 travel 不能直接跨镇。`,
+    otherTowns.length?`**跨镇来往**：纯纯镇和星港镇由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，在 travel 里填 {"to":"xing","via":"bridge|dock|rail"}（去星港镇）或 {"to":"chun","via":"bridge|dock|rail"}（回纯纯镇）；到星港镇后本地地点是 xing；回纯纯镇时走桥/渡轮到 dock，走铁路到 plaza。没有 travel 不能直接跨镇。`:'',
     `**热情**：你的热情会随经营公司、接项目、还债而上升；热情高时优先把公司/工作/赚钱往前推。欠银行的钱会自动还一部分，但主动多赚、多还，日子会更快好起来。`,
     `**经营公司**：把 activity 写成经营公司/开发产品/接单/提供服务/创作/写代码等，动作结束时会按投入时间给公司带来项目收入并提升口碑；每天 20:00 公司还会按口碑、等级和定价结算每日市场营收。定价越高买的人越少。`,
     `**消费**：想买东西时，在 purchase 填 {"item":"具体东西","amount":金额,"company":"公司名（可选，向居民的公司购买）"}；金额自己按参考价合理填写（1-300）。钱不够会买不成。`,

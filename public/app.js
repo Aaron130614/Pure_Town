@@ -28,7 +28,7 @@ let pollTimer=null,lastRdSig='',paintStarted=false;
 let actorEls=new Map(),placeBuilt=false,buildingSig='',baseHitsBuilt=false,mapSlots=new Map();
 let mapZoom=1,mapPanX=0,mapPanY=0,mapDragging=null,mapMoved=false,suppressMapClick=false,mapZoomAt=0;
 let chatResidentId='',chatSending=false,chatDraft='',chatSig='';
-let interiorView={id:'',floor:0},interiorSig='';
+let interiorView={id:'',floor:0,companyId:''},interiorSig='';
 let interiorObjectState=new Map(),interiorUseNote='';
 
 const request=async(path,method='GET',body)=>{
@@ -84,6 +84,29 @@ const creationLimit=()=>{
   return {limit,owned,reached:owned>=limit};
 };
 const avatar=r=>avatarSvg(r.appearance,{label:r.name});
+function actionEmoji(r){
+  const act=String(r.activity||'').toLowerCase(),txt=String((r.action||'')+' '+(r.status||'')).toLowerCase();
+  if(r.status==='error')return '❗';
+  if(r.status==='thinking')return '💭';
+  if(r.status==='chatting')return '💬';
+  if(r.status==='moving'||act==='travel')return '🚶';
+  if(act==='sleep'||/睡觉|午睡|打盹/.test(txt))return '💤';
+  if(act==='eat'||/吃饭|喝咖啡|吃点心|用餐/.test(txt))return '🍜';
+  if(act==='cook'||/做饭|烘焙|煮/.test(txt))return '🍳';
+  if(act==='read'||/看书|阅读|写日记/.test(txt))return '📖';
+  if(act==='exercise'||act==='gym'||/运动|跑步|瑜伽|健身/.test(txt))return '💪';
+  if(act==='music'||/弹琴|唱歌|音乐|乐器/.test(txt))return '🎵';
+  if(act==='work'||/经营公司|开发|接单|工作|写代码|创作|画/.test(txt))return '💻';
+  if(act==='build'||/盖房|施工|装修|建造/.test(txt))return '🔨';
+  if(act==='romance'||/约会|表白|恋爱/.test(txt))return '💗';
+  if(act==='family'||/带孩子|家人|家庭/.test(txt))return '🏡';
+  if(act==='shop'||/购物|逛街|买东西/.test(txt))return '🛍️';
+  if(act==='shower'||/洗澡|洗漱/.test(txt))return '🚿';
+  if(act==='social'||/聊天|聊天|散步|闲逛/.test(txt))return '💬';
+  if(act==='relax'||/休息|发呆|放松/.test(txt))return '🌿';
+  if(act==='create'||/创作|画画|摄影/.test(txt))return '✨';
+  return '';
+}
 const statusOf=r=>{
   if(r.status==='thinking')return {label:'思考中',cls:'thinking'};
   if(r.status==='moving')return {label:'在路上',cls:'moving'};
@@ -411,6 +434,8 @@ function renderMapSwitch(){
     el.dataset.built='1';
   }
   const towns=[{id:'chun',name:'纯纯镇'},...(state.world?.towns||[]).filter(t=>t&&t.id!=='chun')];
+  if(towns.length<=1){el.hidden=true;el.innerHTML='';activeMapTown='chun';return;}
+  el.hidden=false;
   el.innerHTML=towns.map(t=>`<button type="button" class="mapTownBtn${activeMapTown===t.id?' on':''}" data-map-town="${esc(t.id)}">${esc(t.name)}</button>`).join('');
 }
 function setMapTown(id){
@@ -666,7 +691,7 @@ function syncActors(){
     if(!el){
       el=document.createElement('button');
       el.type='button';el.className='actor';
-      el.innerHTML='<span class="actorBubble"></span><span class="actorName"><i class="dot"></i><span class="nm"></span></span><span class="actorSprite"></span>';
+      el.innerHTML='<span class="actorBubble"></span><span class="actorFx" aria-hidden="true"></span><span class="actorName"><i class="dot"></i><span class="nm"></span></span><span class="actorSprite"></span>';
       el.addEventListener('click',()=>openResident(r.id));
       layer.append(el);
       actorEls.set(r.id,el);
@@ -684,6 +709,12 @@ function syncActors(){
     el.classList.toggle('chatting',r.status==='chatting');
     el.classList.toggle('error',r.status==='error');
     el.classList.toggle('sleeping',r.status==='acting'&&r.activity==='sleep');
+    el.classList.toggle('acting',r.status==='acting');
+    const actKey=String(r.activity||'').replace(/[^a-z]/g,'')||'idle';
+    el.dataset.act=actKey;
+    const emoji=actionEmoji(r);
+    el.classList.toggle('hasFx',!!emoji);
+    const fxEl=el.querySelector('.actorFx');if(fxEl)fxEl.textContent=emoji;
     el.classList.toggle('selected',r.id===selectedId);
     el.classList.toggle('showBubble',['thinking','chatting','error'].includes(r.status));
     const bubble=r.status==='thinking'?'想想中…':r.status==='chatting'?'正在聊天':r.status==='error'?'卡住了':(r.action||'');
@@ -847,10 +878,14 @@ function setActiveTab(tab){
 }
 function renderSidebar(){
   if(!state)return;
+  const hasAiTowns=(state.world?.towns||[]).some(t=>t&&t.id!=='chun');
+  const xingTab=document.querySelector('.sideTabs [data-tab="xing"]');
+  if(xingTab){xingTab.hidden=!hasAiTowns;xingTab.style.display=hasAiTowns?'':'none';}
+  if(!hasAiTowns&&$('xingPane'))$('xingPane').hidden=true;
   const mainResidents=state.residents.filter(r=>!r.aiManaged);
   $('residentTabCount').textContent=mainResidents.length;
   $('residentCount').textContent=mainResidents.length;
-  if($('xingTabCount'))$('xingTabCount').textContent=state.residents.filter(r=>r.townId===activeAiTownId).length;
+  if($('xingTabCount'))$('xingTabCount').textContent=hasAiTowns?state.residents.filter(r=>r.townId===activeAiTownId).length:0;
   $('myCount').textContent=state.me.ownedCount?`· 我的 ${state.me.ownedCount} 位`:'';
   $('talkCount').textContent=state.conversations.length?state.conversations.length+' 场':'';
   $('sideSearchBox').hidden=activeTab!=='residents';
@@ -1066,6 +1101,22 @@ function renderEconomy(){
   for(const details of body.querySelectorAll('details[data-econ-details]'))details.open=openDetails.has(details.dataset.econDetails);
   if(pane)pane.scrollTop=top;
 }
+﻿function companyIncomeHtml(rankedCompanies){
+  const rows=(rankedCompanies||[]).map(c=>{
+    const inc=c.income||{};const pct=Math.round((Number(inc.outsideStake)||0)*100);
+    const promo=inc.promo?` × 推广 ${(1+Number(inc.promo)).toFixed(2)}`:'';
+    return `<div class="econCompany"><span class="econResName">${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span><span class="econResJob">今日市场营收 ≈ ${coinIcon(10)}${fmtAmount(inc.revenue)} = (基础 ${fmtAmount(inc.base)} + 等级 ${fmtAmount(inc.levelBonus)} + 口碑 ${fmtAmount(inc.reputationBonus)} + 分店 ${fmtAmount(inc.branchBonus)}) × 需求 ${Number(inc.demand||0).toFixed(2)} × 客户 ${Number(inc.crowd||1).toFixed(2)}${promo} · 店铺租金 -${fmtAmount(inc.rent)} · 外部股东 ${pct}%（约分红 ${fmtAmount(inc.shareholderShare)}）· 老板约 ${fmtAmount(inc.ownerNet)}</span></div>`;
+  }).join('');
+  return `<details class="econSection" data-econ-details="income">
+    <summary class="econSectionHead"><h3>公司进账怎么算</h3><span class="soft">每天 20:00 结算 · 可对照每家公司</span></summary>
+    <p class="bankNote"><b>每日市场营收</b> =（基础 4 + 等级×2 + 口碑×0.05 + 分店×3）×（1 + 推广加成）× 需求系数 × 客户系数。需求系数 = 1.3 − 定价/60（范围 0.25–1.3）；客户系数 = 1 + 客户数/60（最高 1.5，即最多 +50%）。</p>
+    <p class="bankNote"><b>20:00 结算</b>：市场营收先按外部股东持股比例分红（项目收入、居民购买不分红），老板拿剩余；老板每天 06:00 交店铺租金 4 币/天（每开一家分店再加 2 币/天）。</p>
+    <p class="bankNote"><b>项目收入</b>：每次经营公司/开发产品/接单结束按投入时间结算，全额归老板并提升口碑；居民直接向公司购买也全额归老板。</p>
+    <p class="bankNote">${esc(rankedCompanies[0]?.income?.projectFormula||'项目收入 = (4 + 等级×3 + 口碑×0.06 + 分店×2) × 需求系数 × (投入分钟/60)')}</p>
+    ${rows||'<p class="emptyNote">还没有公司，暂时没有进账可算。</p>'}
+  </details>`;
+}
+
 function economyHtml(e,openDetails){
   const currency=e?.currency||{};
   const curName=currency.name||'纯纯币';
@@ -1142,7 +1193,7 @@ function economyHtml(e,openDetails){
     ${stockRows?`<div class="econResidentList">${stockRows}</div>`:'<p class="emptyNote">还没有可交易的股票。</p>'}
   </details>`;
 
-  return `${notice}${overview}${companiesHtml}${stocksHtml}${residentsHtml}${ledgerHtml}`;
+  return `${notice}${overview}${companiesHtml}${companyIncomeHtml(rankedCompanies)}${stocksHtml}${residentsHtml}${ledgerHtml}`;
 }
 
 const REL_LINE_TYPES=[
@@ -1163,8 +1214,8 @@ const relationLineType=label=>{
 function renderNetwork(){
   const box=$('networkGraph');
   if(!box||!state)return;
-  if(!['all','chun','xing'].includes(networkTown))networkTown='all';
-  const townDefs=[{id:'chun',name:'纯纯镇'},{id:'xing',name:'星港镇'}];
+  const townDefs=[{id:'chun',name:'纯纯镇'},...(state.world?.towns||[]).filter(t=>t&&t.id!=='chun').map(t=>({id:t.id,name:t.name}))];
+  if(!['all',...townDefs.map(t=>t.id)].includes(networkTown))networkTown='all';
   const adults=state.residents.filter(r=>!r.isChild);
   const list=adults.filter(r=>networkTown==='all'||(r.townId||'chun')===networkTown);
   if(!list.length){box.innerHTML='<p class="emptyNote">这里的成年居民还没有形成关系网络。</p>';box.onclick=null;box.onkeydown=null;return}
@@ -1247,7 +1298,7 @@ function renderNetwork(){
   }).join('');
   const involved=new Set(edges.filter(e=>e.close).flatMap(e=>[e.a.id,e.b.id]));
   const isolated=list.filter(r=>!involved.has(r.id));
-  const townTabs=`<div class="netTownTabs"><span class="netFocusLabel">城镇</span>${[{id:'all',name:'全部'},...townDefs].map(t=>`<button type="button" class="netChip${networkTown===t.id?' on':''}" data-net-town="${t.id}">${t.name}</button>`).join('')}</div>`;
+  const townTabs=townDefs.length>1?`<div class="netTownTabs"><span class="netFocusLabel">城镇</span>${[{id:'all',name:'全部'},...townDefs].map(t=>`<button type="button" class="netChip${networkTown===t.id?' on':''}" data-net-town="${t.id}">${t.name}</button>`).join('')}</div>`:'';
   const chips=`<div class="netFocusChips"><span class="netFocusLabel">聚焦</span><button type="button" class="netChip${!networkFocusId?' on':''}" data-net-focus="">全部</button>${list.map(r=>`<button type="button" class="netChip${networkFocusId===r.id?' on':''}" data-net-focus="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`;
   const focus=list.find(r=>r.id===networkFocusId)||null;
   let detail='';
@@ -1315,12 +1366,14 @@ function renderNetwork(){
 }
 
 /* ---------------- building interiors ---------------- */
-function openInterior(locationId,floor=0){
+function openInterior(locationId,floor=0,companyId=''){
   if(!state)return;
-  const plan=interiorFor(state.world,locationId);
+  const companies=(state.world?.companies||[]).filter(c=>c.status!=='closed'&&(c.locationId||'')===locationId).sort((a,b)=>(Number(b.totalRevenue)||0)-(Number(a.totalRevenue)||0));
+  const chosenCompany=companyId||companies[0]?.id||'';
+  const plan=interiorFor(state.world,locationId,chosenCompany);
   if(!plan){toast('这里没有可进入的室内平面图。');return}
   const floorIndex=Math.max(0,Math.min(plan.floors.length-1,floor));
-  interiorView={id:locationId,floor:floorIndex};
+  interiorView={id:locationId,floor:floorIndex,companyId:chosenCompany};
   interiorObjectState=new Map();
   interiorUseNote='';
   interiorSig='';
@@ -1340,7 +1393,7 @@ function interiorFloorFallbackSpots(count,spots){
 }
 function renderInterior(){
   if(!state||!interiorView.id)return;
-  const plan=interiorFor(state.world,interiorView.id);
+  const plan=interiorFor(state.world,interiorView.id,interiorView.companyId);
   if(!plan){$('interiorDialog').close();return}
   const body=$('interiorBody');
   const prevScroll=body?.scrollTop||0;
@@ -1349,7 +1402,7 @@ function renderInterior(){
   const floor=plan.floors[floorIndex];
   const inside=state.residents.filter(r=>r.location===plan.id&&!r.moving);
   const staff=(state.world?.staffing||[]).find(s=>s.locationId===plan.id)||null;
-  const sig=JSON.stringify([plan.id,plan.name,floorIndex,inside.map(r=>[r.id,r.name,r.job,r.appearance]),staff?[staff.managerId,staff.managerName,staff.managerTitle,(staff.employees||[]).map(e=>e.id),staff.employeeTitle]:null]);
+  const sig=JSON.stringify([interiorView.companyId,plan.id,plan.name,plan.subtitle,floorIndex,inside.map(r=>[r.id,r.name,r.job,r.appearance]),staff?[staff.managerId,staff.managerName,staff.managerTitle,(staff.employees||[]).map(e=>e.id),staff.employeeTitle]:null]);
   if(sig===interiorSig)return;
   interiorSig=sig;
   const counts=plan.floors.map((_,i)=>inside.filter(r=>residentFloorIndex(r,plan)===i).length);
@@ -1372,6 +1425,11 @@ function renderInterior(){
       ?`<span class="interiorSignsLead">门口招牌</span>${locationCompanies.map(c=>`<span class="interiorSignBadge"><b>${esc(c.sign?.text||c.name)}</b><small>${esc(c.ownerName||'')}</small></span>`).join('')}`
       :'';
   }
+  const companyTabsEl=$('interiorCompanyTabs');
+  if(companyTabsEl){
+    companyTabsEl.hidden=!locationCompanies.length;
+    companyTabsEl.innerHTML=locationCompanies.length?`<span class="interiorCompanyLead">公司办公室</span>${locationCompanies.map(c=>`<button type="button" class="interiorCompanyTab${interiorView.companyId===c.id?' on':''}" data-interior-company="${esc(c.id)}">${esc(c.name)}</button>`).join('')}`:'';
+  }
   $('interiorFloorTabs').innerHTML=plan.floors.map((f,i)=>`<button type="button" data-interior-floor="${i}" class="${i===floorIndex?'on':''}" role="tab" aria-selected="${i===floorIndex}">${esc(f.name||((i+1)+'F'))}${f.label?` · ${esc(f.label)}`:''}<small>${counts[i]} 人</small></button>`).join('');
   const floorResidents=inside.filter(r=>residentFloorIndex(r,plan)===floorIndex);
   const spots=interiorFloorFallbackSpots(floorResidents.length,interiorFloorSpots(plan,floorIndex));
@@ -1379,10 +1437,11 @@ function renderInterior(){
   const actorsHtml=floorResidents.map((r,i)=>{
     const s=spots[i]||{x:500,y:540};
     const style=`left:${(s.x/FLOOR_WIDTH*100).toFixed(2)}%;top:${(s.y/FLOOR_HEIGHT*100).toFixed(2)}%`;
-    return `<button type="button" class="interiorActor" data-interior-resident="${esc(r.id)}" style="${style}" title="${esc(r.name)} · ${esc(r.job||r.identity||'镇民')} · 点击查看档案"><span class="intName">${esc(r.name)}</span><span class="intSprite">${avatarSvg(r.appearance,{label:r.name})}</span><span class="intJob">${esc(r.job||r.identity||'镇民')}</span></button>`;
+    const fx=actionEmoji(r);
+    return `<button type="button" class="interiorActor${fx?' hasFx':''}" data-interior-resident="${esc(r.id)}" data-act="${esc(String(r.activity||'').replace(/[^a-z]/g,'')||'idle')}" style="${style}" title="${esc(r.name)} · ${esc(r.job||r.identity||'镇民')} · ${esc(r.action||'')} · 点击查看档案"><span class="intName">${esc(r.name)}</span><span class="intFx" aria-hidden="true">${fx}</span><span class="intSprite">${avatarSvg(r.appearance,{label:r.name})}</span><span class="intJob">${esc(r.job||r.identity||'镇民')}</span></button>`;
   }).join('');
   const emptyNote=floorResidents.length?'':'<p class="interiorEmpty">这一层现在没有人。镇民可能在别层、户外，或正在路上。</p>';
-  const hint=`<div class="interiorHint">${uiIconSvg('eye')} 点击物件即可查看/互动（开关灯、电视、水、火等） · 用户不能控制镇民，只能查看/互动物件</div>`;
+  const hint=`<div class="interiorHint">${uiIconSvg('eye')} 点击物件即可互动（灯、电视、咖啡、绿植等） · 用户互动会被屋里居民记住，也会拉近和用户的关系；用户不能直接控制镇民</div>`;
   $('interiorBody').innerHTML=`
     ${hint}
     <div class="interiorStage">
@@ -1391,7 +1450,7 @@ function renderInterior(){
     </div>
     <p class="interiorUseNote" id="interiorUseNote" hidden></p>
     ${emptyNote}
-    <p class="interiorNote">${floor.rooms?.length?`本层设施：${floor.rooms.map(room=>`${room.name}（${(room.facilities||[]).map(f=>f.name).join('、')}）`).join('；')}。`:'点击人物查看档案。'}镇民进入建筑后会从大地图消失，在这里继续生活。点击物件可以查看和互动；用户不能控制镇民，只能查看/互动物件。</p>`;
+    <p class="interiorNote">${floor.rooms?.length?`本层设施：${floor.rooms.map(room=>`${room.name}（${(room.facilities||[]).map(f=>f.name).join('、')}）`).join('；')}。`:'点击人物查看档案。'}镇民进入建筑后会从大地图消失，在这里继续生活。点击物件可以和屋里居民产生互动；用户不能直接控制镇民，但你的来访会被他们记住。</p>`;
   applyInteriorLocalState();
   if(body)body.scrollTop=prevScroll;
 }
@@ -1431,7 +1490,7 @@ function spawnInteriorSpark(x,y){
 }
 function interactInteriorObject(id){
   if(!state)return false;
-  const plan=interiorFor(state.world,interiorView.id);
+  const plan=interiorFor(state.world,interiorView.id,interiorView.companyId);
   if(!plan)return false;
   const obj=(interiorFloorObjects(plan,interiorView.floor)||[]).find(o=>o.id===id);
   if(!obj)return false;
@@ -1442,12 +1501,24 @@ function interactInteriorObject(id){
   interiorUseNote=`<b>${esc(obj.name)}</b>：${interiorObjectLabel(obj,on)}`;
   syncInteriorUseNote();
   if(on)spawnInteriorSpark(obj.x+obj.w/2,obj.y+obj.h/2);
+  const locId=interiorView.id,floor=interiorView.floor;
+  // 互动会真正传到服务端：屋里的人会收到需求/关系/记忆变化，并在动态里留下一条用户来访记录。
+  request('/api/interior/interact','POST',{locationId:locId,floor,objectId:obj.id,on,companyId:interiorView.companyId}).then(res=>{
+    if(!interiorView.id||interiorView.id!==locId)return;
+    if(res?.message){interiorUseNote=`<b>${esc(obj.name)}</b>：${esc(res.message)}`;syncInteriorUseNote();}
+    if(res?.changed)void refreshState(true);
+  }).catch(()=>{});
   return true;
 }
 function bindInteriorEvents(){
+  $('interiorCompanyTabs')?.addEventListener('click',e=>{
+    const b=e.target.closest('[data-interior-company]');if(!b)return;
+    interiorView.companyId=b.dataset.interiorCompany;interiorView.floor=0;interiorObjectState=new Map();interiorUseNote='';interiorSig='';
+    renderInterior();$('interiorBody').scrollTop=0;
+  });
   $('interiorFloorTabs').addEventListener('click',e=>{
     const b=e.target.closest('[data-interior-floor]');if(!b)return;
-    const plan=interiorFor(state.world,interiorView.id);
+    const plan=interiorFor(state.world,interiorView.id,interiorView.companyId);
     const next=Math.max(0,Math.min((plan?.floors.length||1)-1,Number(b.dataset.interiorFloor)||0));
     interiorView.floor=next;interiorUseNote='';
     interiorSig='';renderInterior();
@@ -1469,7 +1540,7 @@ function bindInteriorEvents(){
   });
   $('interiorDialog').addEventListener('close',()=>{
     interiorObjectState=new Map();interiorUseNote='';
-    interiorView={id:'',floor:0};interiorSig='';
+    interiorView={id:'',floor:0,companyId:''};interiorSig='';
   });
 }
 
