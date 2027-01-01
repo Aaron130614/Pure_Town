@@ -797,12 +797,14 @@ export class Engine{
       this.#recordTx('company-revenue','market',res.id,share,`${company.name}每日营收（${pct}% 股东分红）`,company.locationId||res.location);
       this.#addMemory(res,`我入股的「${company.name}」今天给我分红 ${share} 纯纯币。`,'work',2);
       this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+      this.#autoSave(res,{keep:100,ratio:0.3,min:20});
     }
     const ownerShare=Math.max(0,revenue-distributed);
     if(ownerShare>0){
       owner.money=(Number(owner.money)||0)+ownerShare;
       this.#recordTx('company-revenue','market',owner.id,ownerShare,`${company.name}每日营收`,company.locationId||owner.location);
       this.#autoRepayDebt(owner,{keep:10,ratio:0.85});
+      this.#autoSave(owner,{keep:100,ratio:0.3,min:20});
     }
     return ownerShare;
   }
@@ -1208,7 +1210,17 @@ export class Engine{
     // 服务器跨午夜运行时也要触发新节日的系统事件和居民记忆。
     if(this.#ensureHolidayGreeting())this.#touch();
     if(this.realTime&&now-(this.lastAutoCompanyAt||0)>20000){this.lastAutoCompanyAt=now;if(this.#ensureMainCompanies())this.#touch();}
-    if(this.realTime&&now-(this.lastDebtSweepAt||0)>15000){this.lastDebtSweepAt=now;for(const res of this.world.residents||[]){if(!res.isChild&&Number(res.debt)>0&&Number(res.money)>15)this.#autoRepayDebt(res,{keep:10,ratio:0.85});}}
+    if(this.realTime&&now-(this.lastDebtSweepAt||0)>15000){
+      this.lastDebtSweepAt=now;
+      for(const res of this.world.residents||[]){
+        if(res.isChild)continue;
+        if(Number(res.debt)>0){
+          if(Number(res.money)>15)this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+        }else{
+          this.#autoSave(res,{keep:100,ratio:0.5,min:20});
+        }
+      }
+    }
     this.#updateNeeds(simMinutes);
     for(const res of [...this.world.residents])this.#progress(res);
     this.#returnAiResidentsHome();
@@ -1934,20 +1946,46 @@ export class Engine{
     if(this.world.transactions.length>600)this.world.transactions.length=600;
     return tx;
   }
-  // 统一扣款：现金不足时把差额记为银行欠款，余额永不为负。
+  // 统一扣款：现金不足时先自动支取存款，仍不够才把差额记为银行欠款；余额永不为负。
   #charge(res,amount,type,note,place){
     amount=Math.round(Number(amount)||0);
     if(amount<=0)return {paid:0,shortfall:0};
     const cash=Math.max(0,Number(res.money)||0);
+    const savings=Math.max(0,Number(res.savings)||0);
     const paid=Math.min(cash,amount);
-    const shortfall=amount-paid;
+    let shortfall=amount-paid;
+    let fromSavings=0;
+    if(shortfall>0&&savings>0){
+      fromSavings=Math.min(shortfall,savings);
+      shortfall-=fromSavings;
+      res.savings=savings-fromSavings;
+      this.#recordTx('withdraw','bank',res.id,fromSavings,note+'（自动从存款支取）',place);
+    }
     res.money=cash-paid;
     if(shortfall>0){
       res.debt=(Number(res.debt)||0)+shortfall;
       this.#recordTx('debt','bank',res.id,shortfall,note+'（赊账）',place);
     }
-    if(paid>0)this.#recordTx(type,res.id,'town',paid,note,place);
-    return {paid,shortfall};
+    const totalPaid=paid+fromSavings;
+    if(totalPaid>0)this.#recordTx(type,res.id,'town',totalPaid,note,place);
+    return {paid:totalPaid,shortfall};
+  }
+  // 存钱：没有欠款、手里有余钱时，主动把一部分存进银行，给自己攒底气。
+  #autoSave(res,{keep=100,ratio=0.35,min=20}={}){
+    if(!this.realTime)return 0; // 自动存钱只在现实同步模式生效；旧加速实验模式保留原行为
+    if(!res||res.isChild)return 0;
+    if((Number(res.debt)||0)>0)return 0;
+    const cash=Math.max(0,Number(res.money)||0);
+    if(cash-keep<min)return 0;
+    const amount=Math.min(cash-keep,Math.max(min,Math.round((cash-keep)*ratio)));
+    if(amount<=0)return 0;
+    res.money=cash-amount;
+    res.savings=(Number(res.savings)||0)+amount;
+    res.enthusiasm=clamp((Number(res.enthusiasm)||68)+1,0,100);
+    this.#recordTx('deposit',res.id,'bank',amount,'主动存钱','bank');
+    this.#addMemory(res,`我把 ${amount} 纯纯币存进了银行，现在存款有 ${Math.round(res.savings)} 纯纯币，心里踏实了一点。`,'life',2);
+    if(amount>=80)this.#recordEvent('bank',`${res.name} 把 ${amount} 纯纯币存进了银行，存款来到 ${Math.round(res.savings)} 纯纯币。`,{actorIds:[res.id]});
+    return amount;
   }
   // 一有现金就主动还债：债务压力会让居民优先还钱，再考虑消费。
   #autoRepayDebt(res,{keep=10,ratio=0.75}={}){
@@ -2024,6 +2062,7 @@ export class Engine{
         this.#addMemory(res,`我向${companyOwner.name}的公司「${targetCompany.name}」买了${plan.purchase.item}，花了${amount}纯纯币。`,'life',3,[companyOwner.id]);
         this.#addMemory(companyOwner,`${res.name}买了我们公司「${targetCompany.name}」的${plan.purchase.item}（${amount}纯纯币）。`,'work',3,[res.id]);
         this.#autoRepayDebt(companyOwner,{keep:10,ratio:0.85});
+        this.#autoSave(companyOwner,{keep:100,ratio:0.3,min:20});
         // 交易也算一次来往，关系稍微拉近。
         for(const [x,y] of [[res,companyOwner],[companyOwner,res]]){
           const rel=x.relations?.[y.id];
@@ -2082,6 +2121,7 @@ export class Engine{
     this.#recordEvent('company',`${res.name} 经营「${company.name}」${pay.minutes}分钟，项目收入 ${amount} 纯纯币。`,{actorIds:[res.id]});
     this.#addMemory(res,`我经营自己的公司「${company.name}」${pay.minutes}分钟，项目收入${amount}纯纯币。`,'work',3);
     this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+    this.#autoSave(res,{keep:100,ratio:0.3,min:20});
   }
   // 每天 06:00：扣房租 + 银行利息；每天 20:00：公司结算每日市场营收。
   // 注意：利息必须和房租一样「每天只结算一次」，否则会在每个 tick 重复计息，债务爆炸。
@@ -2105,8 +2145,9 @@ export class Engine{
           const interest=Math.round(res.debt*CURRENCY.debtRatePerDay);
           if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
         }
-        // 有现金就主动多还一些（保留 10 币生活费），让欠款尽快清掉。
+        // 有现金就主动多还一些（保留 10 币生活费），让欠款尽快清掉；没有欠款就把余钱存起来。
         if(res.debt>0)this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+        if((Number(res.debt)||0)<=0)this.#autoSave(res,{keep:100,ratio:0.4,min:20});
         // 热情：越有公司、越有欠款压力、越缺现金，越会主动找事做；每天缓慢回升。
         const hasCompany=!!this.#companyOf(res.id);
         res.enthusiasm=clamp((Number(res.enthusiasm)||68)+(hasCompany?1:0)+(res.debt>0?2:0)+((Number(res.money)||0)<20?2:0),0,100);

@@ -15,7 +15,7 @@ export const CURRENCY = Object.freeze({
   branchCost: 40,
   bankName: '纯纯银行',
   // 存款年化约 3.65%（按天复利 0.01%/天），欠款年化约 36.5%（0.1%/天）。
-  savingsRatePerDay: 0.0001,
+  savingsRatePerDay: 0.0005,
   debtRatePerDay: 0.001,
   loanLimit: 200
 });

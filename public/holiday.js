@@ -24,6 +24,10 @@ function decorHtml(holiday){
     case 'tree':return '<div class="hdTree"><i class="ts"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="tt"></i></div>';
     case 'flags':return '<div class="hdFlags"></div>';
     case 'balloons':return BALLOONS;
+    case 'flowers':return '<div class="hdBloom f1">🌸</div><div class="hdBloom f2">🌷</div><div class="hdBloom f3">🌼</div><div class="hdBloom f4">🌺</div><div class="hdBloom f5">🌼</div>';
+    case 'chrysanthemum':return '<div class="hdBloom c1">🌼</div><div class="hdBloom c2">🌼</div><div class="hdBloom c3">🌻</div><div class="hdBloom c4">🍂</div>';
+    case 'books':return '<div class="hdBloom b1">📚</div><div class="hdBloom b2">📖</div><div class="hdBloom b3">📚</div><div class="hdBloom b4">📖</div>';
+    case 'kite':return '<div class="hdKite">🪁</div><div class="hdBloom f1">🌸</div><div class="hdBloom f3">🌱</div>';
     default:return '';
   }
 }

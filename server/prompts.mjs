@@ -1,7 +1,7 @@
 ﻿import {allLocations,BUILDING_TYPES,freePlots,locationCapacity} from '../shared/layout.mjs';
 import {CURRENCY,COMPANY_REFERENCE_GUIDE,MAX_COMPANY_BRANCHES,COMPANY_SHARE,COMPANY_PROMOTION,TRANSACTION_LABELS} from '../shared/economy.mjs';
 import {AI_TOWN} from '../shared/towns.mjs';
-import {getHoliday} from '../shared/holidays.mjs';
+import {holidayPrompt} from '../shared/holidays.mjs';
 
 export const ACTIVITIES=['sleep','eat','social','read','exercise','relax','work','cook','shop','wander','create','music','shower','romance','family','build'];
 export const RELATION_LABELS=['刚认识','室友','邻居','普通朋友','朋友','好朋友','心动','恋人','配偶','家人','尴尬','疏远'];
@@ -17,9 +17,8 @@ export function clockTime(clock){
   return pad(Math.floor(minute/60))+':'+pad(minute%60);
 }
 export function holidayNote(now=new Date()){
-  const h=getHoliday(now);
-  if(!h)return '';
-  return `【${h.name}】${h.note}`;
+  // 节日当天、节日前的期待、节日后的余温，都由同一个节日提示函数生成。
+  return holidayPrompt(now);
 }
 export function newYearNote(now=new Date()){return holidayNote(now);}
 export function placeName(world,id){
@@ -128,7 +127,7 @@ export function decisionMessages(world,resident){
     '唯一限制是现实：你只能出现在镇上的地点，行动需要时间，钱不能凭空花，别人的意愿不由你决定。',
     '镇上的用户只能通过对话给你建议、提问或邀请；用户不是你的主人，不能命令你，也不能直接改你的行动、钱包或人生。你可以采纳、拒绝、敷衍或忽略，最终由你自己决定。',
     '你的人物主线由一开始的身份决定：职业方向、核心兴趣和开公司的大方向都要沿着这条主线发展；可以更具体、更深入，但不能突然转行到完全不相关的领域（例如编程→摄影）。',
-    '你现在热情和干劲很足。不要长期停在原地或无所事事：有公司就主动经营、做项目、接单、开分店、投广告；缺钱或欠银行钱就优先赚钱、还债；还没公司就按主线去开公司。把想做的事往前推，而不是只停留在计划里。',
+    '你现在热情和干劲很足。不要长期停在原地或无所事事：有公司就主动经营、做项目、接单、开分店、投广告；缺钱或欠银行钱就优先赚钱、还债；没有欠款就把余钱存进银行，给自己攒一笔底气；还没公司就按主线去开公司。把想做的事往前推，而不是只停留在计划里。',
     otherTowns.length?'镇子之间由跨海大桥、码头渡轮和跨海铁路连接。想去另一座镇，必须用 travel 跨镇；没有 travel 不能直接走到另一座镇。':'',
     residentPlaceTown
       ?(resident.townId===residentPlaceTown.id?`你现在在${residentPlaceTown.name}本地，活动地点是 ${residentPlaceTown.id}-home/${residentPlaceTown.id}-plaza/${residentPlaceTown.id}-market/${residentPlaceTown.id}-studio/${residentPlaceTown.id}-cafe/${residentPlaceTown.id}-dock/${residentPlaceTown.id}-station/${residentPlaceTown.id}-park。想去纯纯镇或其他镇，必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}；否则活动只写在本地，不要写去别的镇。`:`你现在在${residentPlaceTown.name}做客，想回纯纯镇必须在 travel 填 {"to":"chun","via":"bridge|dock|rail"}。`)
@@ -162,9 +161,10 @@ export function decisionMessages(world,resident){
     `\n【你的公司】\n${myCompanyText}\n${myCompany?'':'如果你还没有公司，这次决策优先把 company 填成 found；开公司和去某地/做别的事可以同时安排。'}` ,
     `\n【镇上的公司】\n${companyLines}\n想买别家公司的东西，在 purchase 里写 company（公司名）；想开公司就按下面的格式填写。`,
     `\n【你的钱包】\n现金：${wallet} 纯纯币；银行存款：${savings} 纯纯币；欠款：${debt} 纯纯币。没有固定工资和固定商店；收入来自公司每日市场营收、经营项目和其他居民的购买。`,
+    debt>0?`\n【存钱】你现在还欠着钱，先把欠款还清；等还清之后，你会把余钱存进银行，给自己攒一笔应对意外和实现心愿的底气。`:`\n【存钱】你现在没有欠款，手头有 ${wallet} 币现金、银行存款 ${savings} 币。你很想赶紧攒下一笔钱：有余钱就存进银行（bank 填 {"action":"deposit","amount":金额}），给自己留一笔应急和实现心愿的底气。${savings<100?'先定个小目标：把存款攒到 100 币。':savings<300?'下一步把存款攒到 300 币。':'继续攒，存款越多越安心。'}没有欠款时，收入的一部分会自动存进银行；你主动多存一点，会更有安全感。`,
     debt>0?`\n【还债压力】你现在还欠银行 ${debt} 纯纯币，这件事一直压在你心上。你很想赶紧还清：这次决策请把赚钱/还债放在最前面，优先经营公司、接单、提供服务或直接走 bank 还款；社交、散步、发呆可以等还清欠款之后再说。拿到公司营收、项目收入或任何现金后，你会先还债，别让欠款继续拖着。`:'',
     `生活成本：吃饭/做饭会自动扣餐费或食材费（在家 4 币、其他地点 8 币）；每天 06:00 自动扣房租 ${CURRENCY.dailyRent} 币。现金不够的部分会自动记为银行欠款，余额不会变负。`,
-    `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息。`,
+    `**银行**：想在银行存钱/取钱/借钱/还钱，在 bank 填 {"action":"deposit|withdraw|loan|repay","amount":金额}；存款每天生息，欠款每天计息；没有欠款时收入的一部分会自动存进银行，现金不够时会自动从存款支取。`,
     `**开公司**：在 company 里填 {"action":"found","name":"公司名","type":"公司类型","product":"产品/服务","price":每单价格,"place":"${resident.townId&&resident.townId!=='chun'?`${resident.townId}-market|${resident.townId}-studio|${resident.townId}-cafe`: 'cafe|bookstore|gym|store'}（公司只能开在创业空间/店铺，不能开在公寓里）","sign":"招牌文字（可选，默认用公司名，最多18字）"}。每个居民最多一家正在运营的公司；公司类型要符合你的人物主线。开公司要花 ${CURRENCY.companySetup} 纯纯币启动资金；开张时你会亲自动手，在公司门口挂上自己的招牌（招牌会出现在小镇地图和创业空间门口）。已有公司后，可以 {"action":"invest","amount":金额} 给公司投入（提升口碑/等级）、{"action":"reprice","price":新价格} 调价、{"action":"expand","place":"cafe|bookstore|gym|store"} 在另一个创业空间开分店（花 ${CURRENCY.branchCost} 币，最多 ${MAX_COMPANY_BRANCHES} 家；分店提高每日营收和项目收入）、{"action":"promote","amount":金额} 投放广告（${COMPANY_PROMOTION.minAmount}–${COMPANY_PROMOTION.maxAmount} 币，12 个模拟小时内每日市场营收提高，最多 +${Math.round(COMPANY_PROMOTION.maxBoost*100)}%；只影响每日市场营收，不影响项目收入和居民购买）、{"action":"close"} 关掉公司。`,
     `**入股别人的公司**：在 company 里填 {"action":"buyShares","target":"公司名","amount":金额}。1 纯纯币 = ${COMPANY_SHARE.stakePerCoin*100}% 股份，外部股东合计最多 ${COMPANY_SHARE.maxOutsideStake*100}%；钱会付给那家公司的老板，你成为股东，按持股比例分享它的每日市场营收（不分享项目收入和居民购买）。不能买自己的公司，最少 ${COMPANY_SHARE.minAmount} 币。`,
     `**股票/证券**：银行二楼有证券交易区，镇上也有股市行情。想买卖公司股票，在 stock 里填 {"action":"buy|sell","target":"公司名","shares":股数}（1–200 股）；股价随公司口碑、等级、累计营收和成交而涨跌，低买高卖能赚差价，不能买卖自己公司的股票。`,
@@ -217,6 +217,7 @@ export function conversationMessages(world,me,other,conversation){
       ?'必须直接回应用户最后一句话：先回答、追问或表达态度；不要答非所问，不要无视用户的话另起一个无关话题（例如用户问工作，却突然约拍夜景）。'
       :'不要重复已经说过的句子、口头禅或意思；每一轮都要说新的内容，可以追问、回应或换一个相关话题。多聊几轮，不要急着结束。',
     '只输出 JSON：{"say":"你要说的话","end":true或false}。只有话题确实聊完、或对方明确表示要走时，才把 end 设为 true；否则一律 false。',
+    holidayPrompt(),
   ].filter(Boolean).join('\n');
   const user=[
     isUser

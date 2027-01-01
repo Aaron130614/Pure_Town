@@ -9,6 +9,7 @@ import {companyIncomeBreakdown,companyDailyRevenue,CURRENCY} from '../shared/eco
 import {designCompanyInterior,companyInteriorTheme} from '../shared/companyInteriors.mjs';
 import {interiorFor,residentFloorIndex} from '../shared/interiors.mjs';
 import {interiorFloorObjects} from '../public/interior.js';
+import {getHoliday,holidayList,holidayContexts,holidayPrompt} from '../shared/holidays.mjs';
 
 const API={endpoint:'http://mock.local/v1/chat/completions',model:'mock',key:'',style:'openai',timeout:5000};
 function makeStore(t){
@@ -78,4 +79,20 @@ test('用户点击室内物件会写进居民记忆、关系和动态',async t=>
   assert.ok(world.events.some(e=>e.type==='player'&&e.text.includes('测试用户')&&e.text.includes(obj.name)));
   const second=engine.userInteractObject({id:'tester',displayName:'测试用户'},{locationId:'home',floor:0,objectId:obj.id,companyId:''});
   assert.equal(second.changed,false);
+});
+
+test('节日：新增节日与节前节后 AI 提示',()=>{
+  const ids=holidayList().map(h=>h.id);
+  for(const id of ['lichun','longtaitou','reading','chongyang','laba','xiaonian']) assert.ok(ids.includes(id),'缺少节日 '+id);
+  assert.equal(getHoliday(new Date('2027-01-15T12:00:00+08:00')).id,'laba');
+  assert.equal(getHoliday(new Date('2027-02-04T12:00:00+08:00')).id,'lichun');
+  assert.equal(getHoliday(new Date('2027-03-09T12:00:00+08:00')).id,'longtaitou');
+  const before=holidayPrompt(new Date('2027-01-13T12:00:00+08:00'));
+  assert.ok(before.includes('腊八节')&&before.includes('还有2天'));
+  const after=holidayPrompt(new Date('2027-01-16T12:00:00+08:00'));
+  assert.ok(after.includes('腊八节')&&after.includes('余温'));
+  const both=holidayContexts(new Date('2027-03-07T12:00:00+08:00')).map(h=>h.id);
+  assert.ok(both.includes('women')&&both.includes('longtaitou'));
+  const overlap=holidayContexts(new Date('2027-10-08T12:00:00+08:00')).map(h=>h.id);
+  assert.ok(overlap.includes('chongyang'));
 });
