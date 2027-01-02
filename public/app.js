@@ -1604,7 +1604,6 @@ function renderResidentDialog(force=false){
   const selfHtml=(r.selfChanges||[]).map(c=>`<div class="selfChange"><b>${esc(c.kind==='goal'?'目标':c.kind==='personality'?'性格':c.kind==='speaking'?'说话方式':'变化')}</b> · ${c.by==='自我整理'?'自己整理':`与${esc(c.by||'别人')}聊过后`}<br>${esc(c.to)}</div>`).join('');
   const company=r.company||null;
   const companyPromoOn=!!company&&Number(company.promoUntil)>Number(state.world.clock);
-  const companyLine=company?`${company.name} · ${company.type} · ${coinIcon(11)}${fmtAmount(company.price)}/单 · 口碑 ${fmtAmount(company.reputation)} · 分店 ${fmtAmount((company.branches||[]).length)} · 股东 ${fmtAmount((company.investors||[]).length)}${companyPromoOn?` · 推广 +${Math.round((Number(company.promoBoost)||0)*100)}%`:''}`:`还没有公司 · 创业想法：${r.companyAmbition||'开一家自己的公司'}`;
   const mainline=r.mainline||{};
   const roleText=roles.length?roles.map(x=>`${x.label} · ${x.locationName}（${x.title}）`).join('；'):'暂无空间角色';
   const facility=r.lastFacility||null;
@@ -1677,7 +1676,6 @@ function renderResidentDialog(force=false){
             <span class="rdWalletCell savings"><small>存款</small><b>${wallet.savings>0?`存 ${fmtAmount(wallet.savings)}`:'—'}</b></span>
             <span class="rdWalletCell debt${wallet.debt>0?' on':''}"><small>欠款</small><b>${wallet.debt>0?`欠 ${fmtAmount(wallet.debt)}`:'无欠款'}</b></span>
           </span>
-          <span class="soft">${esc(jobText(r))} · ${esc(companyLine)}</span>
         </div>
         ${relatedHtml}
       </section>

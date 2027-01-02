@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../server/store.mjs';
@@ -122,4 +122,15 @@ test('小镇日报：本地草稿与 AI 润色提示',()=>{
   assert.ok(msgs[0].content.includes('小镇日报'));
   assert.ok(msgs[1].content.includes('2027-01-02'));
   assert.ok(msgs[1].content.includes('甲的工作室'));
+  const evening=buildLocalTownReport(world,{date:'2027-01-02',slot:'21:00',slotLabel:'晚报',now:new Date('2027-01-02T21:00:00+08:00').getTime()});
+  assert.equal(evening.key,'paper-2027-01-02-21:00');
+  assert.equal(evening.slotLabel,'晚报');
+  assert.ok(evening.title.includes('晚报'));
+});
+
+test('居民档案的钱包区不再塞入居民/公司信息和原始 SVG',()=>{
+  const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+  assert.ok(!app.includes('esc(companyLine)'),'钱包区不应转义公司信息（会显示原始 SVG）');
+  assert.ok(!app.includes('companyLine'),'居民/公司信息不应再塞进钱包区');
+  assert.ok(app.includes('<h4>钱包 · 最近交易</h4>'));
 });
