@@ -495,13 +495,13 @@ export class Engine{
     }
     return true;
   }
-  // 小镇日报：每天 09:00 早报、21:00 晚报；按真实北京时间生成，服务重启后会自动补上当天已到点的日报。
+  // 小镇日报：每天 09:00 早报（每日一次）；按真实北京时间生成，服务重启后会自动补上当天已到点的日报。
   #ensureTownReports(){
     if(!this.realTime)return false;
     const now=new Date();
     const p=realParts(now.getTime());
     const date=realDateKey(now.getTime());
-    const slots=[{slot:'09:00',hour:9,label:'早报'},{slot:'21:00',hour:21,label:'晚报'}];
+    const slots=[{slot:'09:00',hour:9,label:'早报'}];
     this.world.reports??=[];
     let changed=false;
     for(const s of slots){
