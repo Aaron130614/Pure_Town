@@ -15,7 +15,7 @@ export function workplaceFor(identity=''){
 }
 
 // 一天 24 小时的软作息。居民仍由模型决定，但会知道“这个时间通常该做什么”。
-export function routineFor(resident){
+export function routineFor(resident, workplaceOverride=null){
   if(resident?.townId&&resident.townId!=='chun'){
     const t=resident.townId;
     return [
@@ -28,7 +28,8 @@ export function routineFor(resident){
     ];
   }
   const home=resident?.homeId||'home';
-  const work=workplaceFor(resident?.job||resident?.identity);
+  // 有公司的人，工作/创作地点跟随公司所在的创业空间，而不是公寓里的“家里”。
+  const work=(workplaceOverride&&workplaceOverride.place)?workplaceOverride:workplaceFor(resident?.job||resident?.identity);
   const workPlace=work.place;
   const workLabel=work.label;
   const blocks=[

@@ -79,23 +79,27 @@ const companyBranches=c=>Array.isArray(c?.branches)?c.branches.length:0;
 
 // 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
 // 传入当前时钟时，处于推广期的公司会按 promoBoost 提高每日市场营收。
+export const COMPANY_REVENUE_SCALE=7;
 export function companyIncomeBreakdown(company, clock){
   const level=companyLevel(company),reputation=companyReputation(company),branches=companyBranches(company);
-  const base=4,levelBonus=level*2,reputationBonus=reputation*0.05,branchBonus=branches*3;
+  // 市场规模上调：基础 10、等级×5、口碑×0.15、分店×6，并加入“定价/20”的定价系数，让高定价的单笔收入真正体现在营业额里。
+  const base=10,levelBonus=level*5,reputationBonus=reputation*0.15,branchBonus=branches*6;
   const raw=base+levelBonus+reputationBonus+branchBonus;
+  const priceFactor=clampNum(company?.price,1,300,20)/20;
   const promoOn=clock!=null&&Number(company?.promoUntil)>Number(clock);
   const promo=promoOn?clampNum(company?.promoBoost,0,COMPANY_PROMOTION.maxBoost,0):0;
   const demand=companyDemand(company?.price);
   const customers=clampNum(company?.customers,0,1000,0);
   const crowd=1+Math.min(0.5,customers/60);
-  const revenue=Math.max(1,Math.round(raw*(1+promo)*demand*crowd));
+  const revenue=Math.max(1,Math.round(raw*priceFactor*(1+promo)*demand*crowd*COMPANY_REVENUE_SCALE));
   const outsideStake=Math.min(COMPANY_SHARE.maxOutsideStake,(company?.investors||[]).reduce((sum,inv)=>sum+Math.max(0,Number(inv.stake)||0),0));
   const shareholderShare=Math.round(revenue*outsideStake);
   const rent=CURRENCY.companyRentPerDay+branches*CURRENCY.branchRentPerDay;
   return {
     base,levelBonus,reputationBonus,branchBonus,promo,raw,promoOn,demand,customers,crowd,revenue,
+    priceFactor,scale:COMPANY_REVENUE_SCALE,
     rent,outsideStake,shareholderShare,ownerNet:revenue-shareholderShare-rent,
-    projectFormula:'项目收入 = (4 + 等级×3 + 口碑×0.06 + 分店×2) × 需求系数 × (投入分钟/60)'
+    projectFormula:'项目收入 = (10 + 等级×5 + 口碑×0.08 + 分店×4) × (定价/20) × 需求系数 × (投入分钟/60)'
   };
 }
 // 每天市场自动给公司的“基础订单”营收；不需要上班，但公司需要活着、有口碑。
@@ -123,8 +127,9 @@ export function stockMarketView(world){
 // 居民把时间投入自己的公司/项目时的即时项目收入（按分钟折算）。
 export function companyProjectRevenue(company,minutes){
   const m=clampNum(minutes,1,480,60);
-  const base=4+companyLevel(company)*3+companyReputation(company)*0.06+companyBranches(company)*2;
-  return Math.max(1,Math.round(base*companyDemand(company?.price)*(m/60)));
+  const base=10+companyLevel(company)*5+companyReputation(company)*0.08+companyBranches(company)*4;
+  const priceFactor=clampNum(company?.price,1,300,20)/20;
+  return Math.max(1,Math.round(base*priceFactor*companyDemand(company?.price)*(m/60)));
 }
 
 // ---- 以下为旧版兼容函数（不再用于发工资；保留给历史数据/旧测试参考） ----

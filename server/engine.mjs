@@ -275,6 +275,8 @@ export class Engine{
     if(this.#ensureInvestors())changed=true;
     if(this.realTime&&this.#ensureMainCompanies())changed=true;
     if(this.#ensureCompanyInteriors())changed=true;
+    if(this.#syncCompanyRoutines())changed=true;
+    if(this.#ensureRevenueUpgrade())changed=true;
     if(this.#migrateCompanyPlaces())changed=true;
     if(this.#ensureCompanyCustomers())changed=true;
     if(this.#seedShareholders())changed=true;
@@ -534,6 +536,30 @@ export class Engine{
       this.#touch();
     }catch{}
   }
+  // 公司营收公式升级后，服务端只补结算一次今日市场营收（让新规则立刻生效，并让欠款人尽快拿到收入还债）。
+  #ensureRevenueUpgrade(){
+    if(!this.realTime)return false;
+    if((Number(this.world.companyRevenueVersion)||0)>=2)return false;
+    this.world.companyRevenueVersion=2;
+    let changed=false;
+    for(const c of this.world.companies||[]){if(c&&c.status==='active'){c.lastSettleDay=null;changed=true;}}
+    this.#recordEvent('system','公司营收规则升级：市场规模和定价系数已调整，按新规则补结算一次今日公司营收。');
+    return changed;
+  }
+  // 有公司的居民，作息里的“工作/创作”地点要跟着公司走，不能还显示在公寓里。
+  #syncCompanyRoutines(){
+    let changed=false;
+    for(const res of this.world.residents||[]){
+      if(res.isChild)continue;
+      const company=this.#companyOf(res.id);
+      const key=company?`${company.id}:${company.locationId}:${company.name}`:'';
+      if((res.routineCompanyKey||'')===key)continue;
+      res.routine=routineFor(res,company?{place:company.locationId,label:company.name}:null);
+      res.routineCompanyKey=key;
+      changed=true;
+    }
+    return changed;
+  }
   #ensureCompanyCustomers(){
     let changed=false;
     for(const c of this.world.companies||[]){
@@ -733,6 +759,8 @@ export class Engine{
     this.world.companies??=[];
     this.world.companies.unshift(company);
     res.companyId=company.id;
+    res.routine=routineFor(res,{place:company.locationId,label:company.name});
+    res.routineCompanyKey=`${company.id}:${company.locationId}:${company.name}`;
     this.#recordEvent('company',`${res.name} 开了一家自己的公司「${name}」（${type}，定价 ${price} 币）。`,{actorIds:[res.id]});
     this.#recordEvent('company',`${res.name} 亲手在公司门口挂上了招牌「${signText}」。`,{actorIds:[res.id]});
     res.enthusiasm=clamp((Number(res.enthusiasm)||68)+10,0,100);
@@ -836,14 +864,14 @@ export class Engine{
       const pct=Math.round(stake*10000)/100;
       this.#recordTx('company-revenue','market',res.id,share,`${company.name}每日营收（${pct}% 股东分红）`,company.locationId||res.location);
       this.#addMemory(res,`我入股的「${company.name}」今天给我分红 ${share} 纯纯币。`,'work',2);
-      this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+      this.#autoRepayDebt(res,{keep:10,ratio:0.9});
       this.#autoSave(res,{keep:100,ratio:0.3,min:20});
     }
     const ownerShare=Math.max(0,revenue-distributed);
     if(ownerShare>0){
       owner.money=(Number(owner.money)||0)+ownerShare;
       this.#recordTx('company-revenue','market',owner.id,ownerShare,`${company.name}每日营收`,company.locationId||owner.location);
-      this.#autoRepayDebt(owner,{keep:10,ratio:0.85});
+      this.#autoRepayDebt(owner,{keep:10,ratio:0.9});
       this.#autoSave(owner,{keep:100,ratio:0.3,min:20});
     }
     return ownerShare;
@@ -902,6 +930,7 @@ export class Engine{
       }
     }else if(action==='close'){
       company.status='closed';company.closedClock=this.world.clock;res.companyId=null;
+    res.routine=routineFor(res);res.routineCompanyKey='';
       this.#recordEvent('company',`${res.name} 关掉了自己的公司「${company.name}」。`,{actorIds:[res.id]});
       this.#addMemory(res,`我关掉了自己的公司「${company.name}」。`,'work',5,[]);
     }
@@ -1256,7 +1285,7 @@ export class Engine{
       for(const res of this.world.residents||[]){
         if(res.isChild)continue;
         if(Number(res.debt)>0){
-          if(Number(res.money)>15)this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+          if(Number(res.money)>15)this.#autoRepayDebt(res,{keep:10,ratio:0.9});
         }else{
           this.#autoSave(res,{keep:100,ratio:0.5,min:20});
         }
@@ -1465,6 +1494,17 @@ export class Engine{
     }
     let activity=build?'build':normalizeActivity(data.activity,actionRaw);
     if(!build&&activity==='build')activity='work';
+    // 有公司的人经营/工作必须去公司所在的创业空间，不能把公寓当公司。
+    if(!build&&!travel&&activity==='work'){
+      const ownCompany=this.#companyOf(res.id);
+      if(ownCompany){
+        const allowed=[ownCompany.locationId,...(ownCompany.branches||[])].filter(Boolean);
+        if(allowed.length&&!allowed.includes(loc.id)){
+          const companyLoc=locs.find(l=>l.id===ownCompany.locationId);
+          if(companyLoc)loc=companyLoc;
+        }
+      }
+    }
     if(lifeEvent)activity=lifeEvent==='haveChild'?'family':'romance';
     let duration=Math.round(Number(data.duration)||60);
     if(build)duration=clamp(duration||120,60,240);
@@ -2102,7 +2142,7 @@ export class Engine{
         this.#recordEvent('company',`${res.name} 向「${targetCompany.name}」买了${plan.purchase.item}（${amount} 纯纯币）。`,{actorIds:[res.id,companyOwner.id]});
         this.#addMemory(res,`我向${companyOwner.name}的公司「${targetCompany.name}」买了${plan.purchase.item}，花了${amount}纯纯币。`,'life',3,[companyOwner.id]);
         this.#addMemory(companyOwner,`${res.name}买了我们公司「${targetCompany.name}」的${plan.purchase.item}（${amount}纯纯币）。`,'work',3,[res.id]);
-        this.#autoRepayDebt(companyOwner,{keep:10,ratio:0.85});
+        this.#autoRepayDebt(companyOwner,{keep:10,ratio:0.9});
         this.#autoSave(companyOwner,{keep:100,ratio:0.3,min:20});
         // 交易也算一次来往，关系稍微拉近。
         for(const [x,y] of [[res,companyOwner],[companyOwner,res]]){
@@ -2161,7 +2201,7 @@ export class Engine{
     this.#recordTx('company-project','market',res.id,amount,`${company.name}项目收入（${pay.minutes}分钟）`,company.locationId||res.location);
     this.#recordEvent('company',`${res.name} 经营「${company.name}」${pay.minutes}分钟，项目收入 ${amount} 纯纯币。`,{actorIds:[res.id]});
     this.#addMemory(res,`我经营自己的公司「${company.name}」${pay.minutes}分钟，项目收入${amount}纯纯币。`,'work',3);
-    this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+    this.#autoRepayDebt(res,{keep:10,ratio:0.9});
     this.#autoSave(res,{keep:100,ratio:0.3,min:20});
   }
   // 每天 06:00：扣房租 + 银行利息；每天 20:00：公司结算每日市场营收。
@@ -2187,7 +2227,11 @@ export class Engine{
           if(interest>0){res.debt+=interest;this.#recordTx('interest',res.id,'bank',interest,'欠款利息','bank');}
         }
         // 有现金就主动多还一些（保留 10 币生活费），让欠款尽快清掉；没有欠款就把余钱存起来。
-        if(res.debt>0)this.#autoRepayDebt(res,{keep:10,ratio:0.85});
+        if(res.debt>0)this.#autoRepayDebt(res,{keep:10,ratio:0.9});
+        if((Number(res.debt)||0)>0){
+          this.#recordEvent('bank',`银行催收：${res.name} 还欠 ${Math.round(res.debt)} 纯纯币，请尽快还清。`,{actorIds:[res.id]});
+          this.#addMemory(res,`银行又发来还款提醒：我还欠 ${Math.round(res.debt)} 纯纯币，得赶紧还清。`,'life',2);
+        }
         if((Number(res.debt)||0)<=0)this.#autoSave(res,{keep:100,ratio:0.4,min:20});
         // 热情：越有公司、越有欠款压力、越缺现金，越会主动找事做；每天缓慢回升。
         const hasCompany=!!this.#companyOf(res.id);

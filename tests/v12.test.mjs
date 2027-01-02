@@ -10,6 +10,7 @@ import {designCompanyInterior,companyInteriorTheme} from '../shared/companyInter
 import {interiorFor,residentFloorIndex} from '../shared/interiors.mjs';
 import {interiorFloorObjects} from '../public/interior.js';
 import {getHoliday,holidayList,holidayContexts,holidayPrompt} from '../shared/holidays.mjs';
+import {routineFor} from '../shared/life.mjs';
 import {buildLocalTownReport} from '../shared/reports.mjs';
 import {townPaperMessages} from '../server/prompts.mjs';
 
@@ -24,14 +25,16 @@ function makeStore(t){
 test('公司进账明细：市场营收、租金、股东分红和老板净额可以逐项对上',()=>{
   const company={name:'测试科技公司',type:'科技公司',product:'软件',price:20,level:2,reputation:30,customers:30,branches:['bookstore'],promoUntil:100,promoBoost:0.2};
   const b=companyIncomeBreakdown(company,50);
-  assert.equal(b.base,4);
-  assert.equal(b.levelBonus,4);
-  assert.equal(b.reputationBonus,1.5);
-  assert.equal(b.branchBonus,3);
+  assert.equal(b.base,10);
+  assert.equal(b.levelBonus,10);
+  assert.equal(b.reputationBonus,4.5);
+  assert.equal(b.branchBonus,6);
   assert.equal(b.promo,0.2);
+  assert.equal(b.priceFactor,1);
+  assert.equal(b.scale,7);
   assert.ok(Math.abs(b.demand-(1.3-20/60))<1e-9);
   assert.equal(b.crowd,1.5);
-  assert.equal(b.revenue,Math.max(1,Math.round((4+4+1.5+3)*(1.2)*b.demand*1.5)));
+  assert.equal(b.revenue,Math.max(1,Math.round((10+10+4.5+6)*1.2*b.demand*1.5*7)));
   assert.equal(b.revenue,companyDailyRevenue(company,50));
   assert.equal(b.rent,CURRENCY.companyRentPerDay+CURRENCY.branchRentPerDay);
   assert.equal(b.shareholderShare,Math.round(b.revenue*b.outsideStake));
@@ -133,4 +136,10 @@ test('居民档案的钱包区不再塞入居民/公司信息和原始 SVG',()=>
   assert.ok(!app.includes('esc(companyLine)'),'钱包区不应转义公司信息（会显示原始 SVG）');
   assert.ok(!app.includes('companyLine'),'居民/公司信息不应再塞进钱包区');
   assert.ok(app.includes('<h4>钱包 · 最近交易</h4>'));
+});
+
+test('有公司的居民：作息里的工作地点跟着公司走，不在公寓里',()=>{
+  const blocks=routineFor({identity:'创业者',job:'创业者'},{place:'store',label:'纯纯的科技公司'});
+  assert.ok(blocks.some(b=>b.place==='store'&&b.label.includes('纯纯的科技公司')),'工作块应指向公司所在的创业空间');
+  assert.ok(!blocks.some(b=>b.place==='home'&&/工作|创作/.test(b.label)),'工作/创作不应还写在公寓');
 });

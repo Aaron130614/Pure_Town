@@ -1119,11 +1119,11 @@ function renderEconomy(){
   const rows=(rankedCompanies||[]).map(c=>{
     const inc=c.income||{};const pct=Math.round((Number(inc.outsideStake)||0)*100);
     const promo=inc.promo?` × 推广 ${(1+Number(inc.promo)).toFixed(2)}`:'';
-    return `<div class="econCompany"><span class="econResName">${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span><span class="econResJob">今日市场营收 ≈ ${coinIcon(10)}${fmtAmount(inc.revenue)} = (基础 ${fmtAmount(inc.base)} + 等级 ${fmtAmount(inc.levelBonus)} + 口碑 ${fmtAmount(inc.reputationBonus)} + 分店 ${fmtAmount(inc.branchBonus)}) × 需求 ${Number(inc.demand||0).toFixed(2)} × 客户 ${Number(inc.crowd||1).toFixed(2)}${promo} · 店铺租金 -${fmtAmount(inc.rent)} · 外部股东 ${pct}%（约分红 ${fmtAmount(inc.shareholderShare)}）· 老板约 ${fmtAmount(inc.ownerNet)}</span></div>`;
+    return `<div class="econCompany"><span class="econResName">${esc(c.name||'未命名公司')} <small class="soft">${esc(c.ownerName||'')}</small></span><span class="econResJob">今日市场营收 ≈ ${coinIcon(10)}${fmtAmount(inc.revenue)} = (基础 ${fmtAmount(inc.base)} + 等级 ${fmtAmount(inc.levelBonus)} + 口碑 ${fmtAmount(inc.reputationBonus)} + 分店 ${fmtAmount(inc.branchBonus)}) × 定价 ${Number(inc.priceFactor||1).toFixed(2)} × 需求 ${Number(inc.demand||0).toFixed(2)} × 客户 ${Number(inc.crowd||1).toFixed(2)}${promo} × 规模 ${fmtAmount(inc.scale||7)} · 店铺租金 -${fmtAmount(inc.rent)} · 外部股东 ${pct}%（约分红 ${fmtAmount(inc.shareholderShare)}）· 老板约 ${fmtAmount(inc.ownerNet)}</span></div>`;
   }).join('');
   return `<details class="econSection" data-econ-details="income">
     <summary class="econSectionHead"><h3>公司进账怎么算</h3><span class="soft">每天 20:00 结算 · 可对照每家公司</span></summary>
-    <p class="bankNote"><b>每日市场营收</b> =（基础 4 + 等级×2 + 口碑×0.05 + 分店×3）×（1 + 推广加成）× 需求系数 × 客户系数。需求系数 = 1.3 − 定价/60（范围 0.25–1.3）；客户系数 = 1 + 客户数/60（最高 1.5，即最多 +50%）。</p>
+    <p class="bankNote"><b>每日市场营收</b> =（基础 10 + 等级×5 + 口碑×0.15 + 分店×6）× 定价系数（定价/20）×（1 + 推广加成）× 需求系数 × 客户系数 × 7。需求系数 = 1.3 − 定价/60（范围 0.25–1.3）；客户系数 = 1 + 客户数/60（最高 1.5，即最多 +50%）。定价越高单笔收入越高，但需求会下降。</p>
     <p class="bankNote"><b>20:00 结算</b>：市场营收先按外部股东持股比例分红（项目收入、居民购买不分红），老板拿剩余；老板每天 06:00 交店铺租金 4 币/天（每开一家分店再加 2 币/天）。</p>
     <p class="bankNote"><b>项目收入</b>：每次经营公司/开发产品/接单结束按投入时间结算，全额归老板并提升口碑；居民直接向公司购买也全额归老板。</p>
     <p class="bankNote">${esc(rankedCompanies[0]?.income?.projectFormula||'项目收入 = (4 + 等级×3 + 口碑×0.06 + 分店×2) × 需求系数 × (投入分钟/60)')}</p>
