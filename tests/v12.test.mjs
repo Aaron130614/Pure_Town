@@ -10,6 +10,8 @@ import {designCompanyInterior,companyInteriorTheme} from '../shared/companyInter
 import {interiorFor,residentFloorIndex} from '../shared/interiors.mjs';
 import {interiorFloorObjects} from '../public/interior.js';
 import {getHoliday,holidayList,holidayContexts,holidayPrompt} from '../shared/holidays.mjs';
+import {buildLocalTownReport} from '../shared/reports.mjs';
+import {townPaperMessages} from '../server/prompts.mjs';
 
 const API={endpoint:'http://mock.local/v1/chat/completions',model:'mock',key:'',style:'openai',timeout:5000};
 function makeStore(t){
@@ -95,4 +97,29 @@ test('节日：新增节日与节前节后 AI 提示',()=>{
   assert.ok(both.includes('women')&&both.includes('longtaitou'));
   const overlap=holidayContexts(new Date('2027-10-08T12:00:00+08:00')).map(h=>h.id);
   assert.ok(overlap.includes('chongyang'));
+});
+
+test('小镇日报：本地草稿与 AI 润色提示',()=>{
+  const world={
+    clock:2000,
+    residents:[
+      {id:'a',name:'甲',money:10,savings:50,debt:0,activity:'work'},
+      {id:'b',name:'乙',money:20,savings:0,debt:120,activity:'relax'}
+    ],
+    companies:[{id:'c',name:'甲的工作室',ownerId:'a',status:'active',totalRevenue:100,customers:5,type:'设计',product:'平面设计'}],
+    events:[{clock:1900,type:'action',text:'甲 在公园散步。'}],
+    reports:[{clock:1800}]
+  };
+  const r=buildLocalTownReport(world,{date:'2027-01-02',slot:'09:00',slotLabel:'早报',now:new Date('2027-01-02T09:00:00+08:00').getTime()});
+  assert.equal(r.key,'paper-2027-01-02-09:00');
+  assert.ok(r.title.includes('早报'));
+  assert.equal(r.slotLabel,'早报');
+  assert.ok(r.highlights.length>=3);
+  assert.ok(r.highlights.some(h=>h.includes('存钱')));
+  assert.ok(r.text.length>20);
+  const msgs=townPaperMessages(world,r);
+  assert.equal(msgs.length,2);
+  assert.ok(msgs[0].content.includes('小镇日报'));
+  assert.ok(msgs[1].content.includes('2027-01-02'));
+  assert.ok(msgs[1].content.includes('甲的工作室'));
 });

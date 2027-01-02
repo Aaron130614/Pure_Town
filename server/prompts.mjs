@@ -20,6 +20,21 @@ export function holidayNote(now=new Date()){
   // 节日当天、节日前的期待、节日后的余温，都由同一个节日提示函数生成。
   return holidayPrompt(now);
 }
+
+// 小镇日报 AI 润色：在本地草稿和真实事件基础上，让日报更像一份有温度的小镇报纸。
+export function townPaperMessages(world,report){
+  const recent=(world.events||[]).filter(e=>e.type!=='system').slice(0,12).map(e=>'- '+e.text).join('\n');
+  const companies=(world.companies||[]).filter(c=>c&&c.status==='active').slice(0,8).map(c=>{
+    const o=(world.residents||[]).find(r=>r.id===c.ownerId);
+    return `- ${c.name}（${o?.name||'老板'}）：${c.type||'公司'}，${c.product||''}，累计营收 ${Math.round(Number(c.totalRevenue)||0)}，客户 ${Math.round(Number(c.customers)||0)}`;
+  }).join('\n');
+  const residents=(world.residents||[]).map(r=>`${r.name}（${r.activity||r.action||'休息'}）`).slice(0,12).join('、');
+  return [
+    {role:'system',content:'你是纯纯镇《小镇日报》的主编。请根据草稿和最近发生的事，写一份简短、真实、有温度的小镇日报。不要编造草稿和事件里没有的事实，不要提 AI、模型、系统或提示词。只输出 JSON：{"title":"标题（不超过22字）","lead":"一句导语","highlights":["3-4条要点，每条不超过28字"],"text":"80-150字的小镇日报正文"}。'},
+    {role:'user',content:`日期：${report.date}；栏目：${report.title}\n【草稿】\n${JSON.stringify({lead:report.lead,highlights:report.highlights,text:report.text})}\n【最近动态】\n${recent||'（无）'}\n【公司】\n${companies||'（无）'}\n【居民】${residents||'（无）'}\n请保留草稿里的真实数字和节日信息，可以写得更像小镇报纸、更有人情味。`}
+  ];
+}
+
 export function newYearNote(now=new Date()){return holidayNote(now);}
 export function placeName(world,id){
   return allLocations(world).find(l=>l.id===id)?.name||'镇上';

@@ -15,7 +15,7 @@ import {normalizeAppearance} from '../shared/appearance.mjs';
 import {staffingList} from '../shared/staffing.mjs';
 
 export const APP_NAME='纯纯镇';
-export const APP_VERSION='12.1.0';
+export const APP_VERSION='12.2.0';
 const SESSION_COOKIE='puretown_session';
 const ROOT=resolvePath(fileURLToPath(new URL('..',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json'};
@@ -198,6 +198,7 @@ function stateView(store,engine,user){
       companies:companyView(world),
       economy:economyView(world)
     },
+    papers:(world.reports||[]).slice(0,10),
     playerChats:world.playerChats||{},
     residents:world.residents.map(r=>stateResident(r,user,owners,world.companies||[])),
     conversations:world.conversations.slice(0,40).map(c=>({

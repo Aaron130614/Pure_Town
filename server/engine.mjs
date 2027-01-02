@@ -3,7 +3,7 @@ import {INITIAL_BUILDINGS,allLocations,locationById,buildingAt,buildingTypeById,
 import {normalizeAppearance,DEFAULT_APPEARANCE,appearanceSignature,uniqueAppearance,APPEARANCE_OPTIONS} from '../shared/appearance.mjs';
 import {routineFor,nextChildName,addInterestUnique,compactPersonalityText,careerPresetFor,careerFamilies,mainlineRelated,mainlineDriftAllowed,companyAmbitionFor} from '../shared/life.mjs';
 import {AiError,chatJson,resolveApi,hasAnyApi} from './ai.mjs';
-import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName} from './prompts.mjs';
+import {decisionMessages,conversationMessages,userConversationMessages,wrapupMessages,reflectionMessages,personalityCompactMessages,ACTIVITIES,RELATION_LABELS,placeName,townPaperMessages} from './prompts.mjs';
 import {DEMO_RESIDENTS} from './demo.mjs';
 import {CURRENCY,mealCost,companyDailyRevenue,companyProjectRevenue,companyTypeFor,MAX_COMPANY_BRANCHES,COMPANY_BRANCH_LOCATIONS,COMPANY_SHARE,COMPANY_PROMOTION,stockPrice} from '../shared/economy.mjs';
 import {ensureStaffing} from '../shared/staffing.mjs';
@@ -12,8 +12,9 @@ import {AI_TOWN,AI_TOWN_PROFILES,AI_TOWN_KEYS,aiTownLocations,aiTownDefaultPlace
 import {interiorFor,residentFloorIndex} from '../shared/interiors.mjs';
 import {designCompanyInterior} from '../shared/companyInteriors.mjs';
 import {interiorFloorObjects} from '../public/interior.js';
-import {realClockMinutes} from '../shared/clock.mjs';
+import {realClockMinutes,realDateKey,realParts} from '../shared/clock.mjs';
 import {getHoliday} from '../shared/holidays.mjs';
+import {buildLocalTownReport,townReportKey} from '../shared/reports.mjs';
 
 const SIM_MINUTES_PER_SECOND=2;
 const MAX_TOTAL_RESIDENTS=48;
@@ -493,6 +494,45 @@ export class Engine{
       this.#addMemory(r,holiday.memory,'life',2);
     }
     return true;
+  }
+  // 小镇日报：每天 09:00 早报、21:00 晚报；按真实北京时间生成，服务重启后会自动补上当天已到点的日报。
+  #ensureTownReports(){
+    if(!this.realTime)return false;
+    const now=new Date();
+    const p=realParts(now.getTime());
+    const date=realDateKey(now.getTime());
+    const slots=[{slot:'09:00',hour:9,label:'早报'},{slot:'21:00',hour:21,label:'晚报'}];
+    this.world.reports??=[];
+    let changed=false;
+    for(const s of slots){
+      if(p.hour<s.hour)continue;
+      const key=townReportKey(date,s.slot);
+      if(this.world.reports.some(r=>r&&r.key===key))continue;
+      const report=buildLocalTownReport(this.world,{date,slot:s.slot,slotLabel:s.label,now:now.getTime()});
+      report.id=randomUUID();
+      this.world.reports.unshift(report);
+      if(this.world.reports.length>30)this.world.reports.length=30;
+      changed=true;
+      void this.#enrichTownReport(report);
+    }
+    return changed;
+  }
+  // 有模型 API 时，让 AI 把本地草稿润色成真正的小镇日报；没有 API 或失败时保留本地草稿。
+  async #enrichTownReport(report){
+    try{
+      const api=this.#apiForOwner(null);
+      if(!api)return;
+      const data=await this.limiter.run(()=>this.chat(api,{system:'',user:'',messages:townPaperMessages(this.world,report),temperature:0.75,maxTokens:700}));
+      if(!data||typeof data!=='object')return;
+      const idx=(this.world.reports||[]).findIndex(r=>r&&r.id===report.id);
+      if(idx<0)return;
+      const old=this.world.reports[idx];
+      const title=cleanText(data.title,40),lead=cleanText(data.lead,120),text=cleanText(data.text,400);
+      const highlights=Array.isArray(data.highlights)?data.highlights.map(x=>cleanText(x,60)).filter(Boolean).slice(0,5):[];
+      if(!text&&!lead)return;
+      this.world.reports[idx]={...old,title:title||old.title,lead:lead||old.lead,text:text||old.text,highlights:highlights.length?highlights:old.highlights,generatedBy:'ai'};
+      this.#touch();
+    }catch{}
   }
   #ensureCompanyCustomers(){
     let changed=false;
@@ -1195,6 +1235,7 @@ export class Engine{
     const now=Date.now();
     const dt=Math.min(5,Math.max(0,(now-this.last)/1000));
     this.last=now;
+    if(this.realTime&&this.#ensureTownReports())this.#touch();
     let simMinutes;
     if(this.realTime&&this.world.speed===1){
       const target=realClockMinutes(now);

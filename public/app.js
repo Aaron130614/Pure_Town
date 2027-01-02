@@ -1007,7 +1007,21 @@ const feedCategory=type=>{
   if(['chat_start','chat-start','conversation','romance','marriage','birth'].includes(type))return 'social';
   return 'daily';
 };
+function renderTownPaper(){
+  const el=$('townPaper');if(!el)return;
+  const papers=state.papers||[];
+  if(!papers.length){el.hidden=true;el.innerHTML='';return;}
+  const p=papers[0];
+  el.hidden=false;
+  el.innerHTML=`<div class="townPaperTop"><span class="townPaperKicker">${esc(p.slotLabel||'日报')}</span><span class="soft">${esc(p.date||'')}</span><span class="townPaperBadge">${p.generatedBy==='ai'?'AI 编辑部':'本地编辑部'}</span></div>
+    <h3 class="townPaperTitle">${esc(p.title||'纯纯镇日报')}</h3>
+    <p class="townPaperLead">${esc(p.lead||'')}</p>
+    <ul class="townPaperList">${(p.highlights||[]).map(h=>`<li>${esc(h)}</li>`).join('')}</ul>
+    <p class="townPaperText">${esc(p.text||'')}</p>
+    ${papers.length>1?`<details class="townPaperPast"><summary>往期日报</summary>${papers.slice(1,6).map(x=>`<p><b>${esc(x.title||'')}</b> ${esc(x.lead||'')}</p>`).join('')}</details>`:''}`;
+}
 function renderFeed(){
+  renderTownPaper();
   const list=$('feedList');
   const top=$('feedPane').scrollTop;
   // Hide legacy announcement/approval events left over from older versions.
